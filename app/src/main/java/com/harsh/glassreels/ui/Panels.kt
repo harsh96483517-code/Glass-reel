@@ -86,7 +86,7 @@ fun ReelsPage(queue: List<VideoItem>, pager: PagerState, pb: Playback, vm: AppVi
     }
     val current = queue.getOrNull(pager.settledPage.coerceAtMost(queue.size - 1))
     LaunchedEffect(current?.id) {
-        current?.let { pb.play(it, vm.savedPosition(it.id), true); pb.setMuted(vm.reelMuted); if (!vm.reelAutoplay) pb.pause() }
+        current?.let { pb.play(it, vm.savedPosition(it.id), true); pb.applyMuted(vm.reelMuted); if (!vm.reelAutoplay) pb.pause() }
     }
     DisposableEffect(current?.id) {
         val c = current
@@ -146,7 +146,7 @@ fun BoxScope.ReelsControls(
             SfIcon(if (saved) "star.fill" else "star", if (saved) "Unsave" else "Save", tint = if (saved) Color(0xFFFFD60A) else GlasmioTheme.colors.content)
         }
         GlasmioIconButton(onClick = { onHide(v) }, backdrop = backdrop) { SfIcon("eye.slash", "Hide from library and Reels") }
-        GlasmioIconButton(onClick = { vm.setReelMuted(!vm.reelMuted); pb.setMuted(vm.reelMuted) }, backdrop = backdrop) {
+        GlasmioIconButton(onClick = { vm.updateReelMuted(!vm.reelMuted); pb.applyMuted(vm.reelMuted) }, backdrop = backdrop) {
             SfIcon(if (vm.reelMuted) "speaker.slash.fill" else "speaker.wave.2.fill", if (vm.reelMuted) "Unmute" else "Mute")
         }
         GlasmioIconButton(onClick = { onInfo(v) }, backdrop = backdrop) { SfIcon("info.circle", "Video information") }
@@ -279,7 +279,7 @@ fun TuneSheet(visible: Boolean, pb: Playback, onDismiss: () -> Unit) {
             Text("Speed", color = colors.secondaryContent, fontSize = 13.sp)
             GlasmioSegmentedControl(
                 items = listOf(0.5f to "0.5×", 1f to "1×", 1.25f to "1.25×", 1.5f to "1.5×", 2f to "2×"),
-                selected = pb.speed, onSelected = pb::setSpeed, modifier = Modifier.fillMaxWidth(),
+                selected = pb.speed, onSelected = pb::applySpeed, modifier = Modifier.fillMaxWidth(),
             )
             Text("Video size", color = colors.secondaryContent, fontSize = 13.sp)
             GlasmioSegmentedControl(
@@ -291,7 +291,7 @@ fun TuneSheet(visible: Boolean, pb: Playback, onDismiss: () -> Unit) {
                 selected = pb.resize, onSelected = { pb.resize = it }, modifier = Modifier.fillMaxWidth(),
             )
             Text("Volume", color = colors.secondaryContent, fontSize = 13.sp)
-            GlasmioSlider(pb.volume, pb::setVolume, Modifier.fillMaxWidth())
+            GlasmioSlider(pb.volume, pb::applyVolume, Modifier.fillMaxWidth())
             Text("Brightness", color = colors.secondaryContent, fontSize = 13.sp)
             GlasmioSlider(brightness, {
                 brightness = it
@@ -347,13 +347,13 @@ fun ReelSourceSheet(visible: Boolean, vm: AppViewModel, videos: List<VideoItem>,
                 GlasmioGroupedList {
                     GlasmioListRow(
                         "All videos", systemName = "film", showTopSeparator = false,
-                        onClick = { vm.setReelFolders(emptySet()) },
+                        onClick = { vm.updateReelFolders(emptySet()) },
                         trailing = { if (vm.reelFolders.isEmpty()) SfIcon("checkmark", "Selected") },
                     )
                     folders.forEach { (key, name, count) ->
                         GlasmioListRow(
                             name, detail = "$count", systemName = "folder",
-                            onClick = { vm.setReelFolders(if (key in vm.reelFolders) vm.reelFolders - key else vm.reelFolders + key) },
+                            onClick = { vm.updateReelFolders(if (key in vm.reelFolders) vm.reelFolders - key else vm.reelFolders + key) },
                             trailing = { if (key in vm.reelFolders) SfIcon("checkmark", "Selected") },
                         )
                     }

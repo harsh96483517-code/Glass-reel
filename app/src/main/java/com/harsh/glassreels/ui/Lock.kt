@@ -223,7 +223,7 @@ fun SecretSetup(auth: AuthManager, onDone: () -> Unit, onCancel: () -> Unit) {
                 GlasmioSwitch(useBio, { useBio = it })
             }
             Spacer(Modifier.height(20.dp))
-            GlasmioButton(onClick = { auth.setBiometric(bioAvail && useBio); onDone() }) { Text("Done") }
+            GlasmioButton(onClick = { auth.updateBiometric(bioAvail && useBio); onDone() }) { Text("Done") }
         }
     }
 }

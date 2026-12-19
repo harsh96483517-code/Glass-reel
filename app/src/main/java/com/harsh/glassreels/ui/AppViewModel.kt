@@ -155,9 +155,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun clearThumbCache() = ThumbLoader.clear()
 
     // ---- reels preferences
-    fun setReelFolders(s: Set<String>) { reelFolders = s; prefs.edit().putStringSet("reelFolders", s).apply() }
+    fun updateReelFolders(s: Set<String>) { reelFolders = s; prefs.edit().putStringSet("reelFolders", s).apply() }
     fun toggleReelShuffle() { reelShuffle = !reelShuffle; prefs.edit().putBoolean("reelShuffle", reelShuffle).apply() }
-    fun setReelMuted(m: Boolean) { reelMuted = m; prefs.edit().putBoolean("reelMuted", m).apply() }
+    fun updateReelMuted(m: Boolean) { reelMuted = m; prefs.edit().putBoolean("reelMuted", m).apply() }
 
     /** Resume position, only remembered for videos longer than 2 minutes. */
     fun savedPosition(id: Long): Long = if (rememberPos) prefs.getLong("pos_$id", 0L) else 0L
@@ -169,7 +169,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- settings
-    fun setColumns(n: Int) { columns = n.coerceIn(2, 3); prefs.edit().putInt("columns", columns).apply() }
+    fun updateColumns(n: Int) { columns = n.coerceIn(2, 3); prefs.edit().putInt("columns", columns).apply() }
     fun updateAccent(i: Int) { accent = i; prefs.edit().putInt("accent", i).apply() }
     fun updateGlass(v: Float) { glassIntensity = v; prefs.edit().putFloat("glass", v).apply() }
     fun updateReduceMotion(b: Boolean) { reduceMotion = b; prefs.edit().putBoolean("reduceMotion", b).apply() }
@@ -179,5 +179,5 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun updateAutoLock(sec: Int) { autoLockSec = sec; prefs.edit().putInt("autoLockSec", sec).apply() }
     fun disableLock() { auth.disable(); updateAppLock(false) }
     fun cacheBytes(): Long = ThumbLoader.cacheBytes()
-    fun setHiddenFolders(s: Set<String>) { hiddenFolders = s; prefs.edit().putStringSet("hiddenFolders", s).apply() }
+    fun updateHiddenFolders(s: Set<String>) { hiddenFolders = s; prefs.edit().putStringSet("hiddenFolders", s).apply() }
 }

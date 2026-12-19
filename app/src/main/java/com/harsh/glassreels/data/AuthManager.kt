@@ -53,7 +53,7 @@ class AuthManager(context: Context) {
         return ok
     }
 
-    fun setBiometric(on: Boolean) { biometric = on; p.edit().putBoolean("bio", on).apply() }
+    fun updateBiometric(on: Boolean) { biometric = on; p.edit().putBoolean("bio", on).apply() }
 
     fun disable() {
         p.edit().clear().apply()

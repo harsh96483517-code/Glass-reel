@@ -79,9 +79,9 @@ class Playback(context: Context) {
 
     fun seekTo(ms: Long) { val t = ms.coerceIn(0L, durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE); player.seekTo(t); positionMs = t }
     fun seekBy(delta: Long) = seekTo(player.currentPosition + delta)
-    fun setMuted(m: Boolean) { muted = m; player.volume = if (m) 0f else volume }
-    fun setVolume(v: Float) { volume = v.coerceIn(0f, 1f); if (!muted) player.volume = volume }
-    fun setSpeed(s: Float) { speed = s; player.setPlaybackSpeed(s) }
+    fun applyMuted(m: Boolean) { muted = m; player.volume = if (m) 0f else volume }
+    fun applyVolume(v: Float) { volume = v.coerceIn(0f, 1f); if (!muted) player.volume = volume }
+    fun applySpeed(s: Float) { speed = s; player.setPlaybackSpeed(s) }
     fun pause() = player.pause()
     fun stop() { player.pause(); player.stop(); player.clearMediaItems(); currentId = -1L; isPlaying = false }
     fun release() = player.release()

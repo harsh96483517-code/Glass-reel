@@ -147,7 +147,7 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
             playerId = -1L; landscape = false
             if (tab != Tab.Reels) pb.stop()
         }
-        LaunchedEffect(playing?.id) { playing?.let { pb.play(it, vm.savedPosition(it.id), false); pb.setMuted(false); controlsVisible = true } }
+        LaunchedEffect(playing?.id) { playing?.let { pb.play(it, vm.savedPosition(it.id), false); pb.applyMuted(false); controlsVisible = true } }
         LaunchedEffect(playerOpen && playing == null) { if (playerOpen && playing == null) closePlayer() }
         LaunchedEffect(controlsVisible, pokes, pb.isPlaying, playerOpen) {
             if (playerOpen && controlsVisible && pb.isPlaying) { delay(3000); controlsVisible = false }

@@ -126,7 +126,7 @@ fun SettingsPage(
             }
             Labeled("Glass intensity (clear to frosted)") { GlasmioSlider(vm.glassIntensity, vm::updateGlass, Modifier.fillMaxWidth()) }
             Labeled("Grid columns (thumbnail size)") {
-                GlasmioSegmentedControl(listOf(2 to "2 per row", 3 to "3 per row"), vm.columns, vm::setColumns, Modifier.fillMaxWidth())
+                GlasmioSegmentedControl(listOf(2 to "2 per row", 3 to "3 per row"), vm.columns, vm::updateColumns, Modifier.fillMaxWidth())
             }
             Spacer(Modifier.height(6.dp))
             Box(Modifier.padding(horizontal = 16.dp)) {
@@ -162,7 +162,7 @@ fun SettingsPage(
                 GlasmioGroupedList {
                     SwitchRow("Shuffle playback", "shuffle", vm.reelShuffle, first = true) { vm.toggleReelShuffle() }
                     SwitchRow("Autoplay", "play.fill", vm.reelAutoplay, onChange = vm::updateReelAutoplay)
-                    SwitchRow("Start muted", "speaker.slash.fill", vm.reelMuted, onChange = vm::setReelMuted)
+                    SwitchRow("Start muted", "speaker.slash.fill", vm.reelMuted, onChange = vm::updateReelMuted)
                     SwitchRow("Remember playback position", "clock", vm.rememberPos, onChange = vm::updateRememberPos)
                     GlasmioListRow("Source folders", detail = if (vm.reelFolders.isEmpty()) "All videos" else "${vm.reelFolders.size} selected", systemName = "folder", onClick = onSourceFolders)
                 }
@@ -176,7 +176,7 @@ fun SettingsPage(
             Box(Modifier.padding(horizontal = 16.dp)) {
                 GlasmioGroupedList {
                     SwitchRow("App lock", "lock.fill", vm.appLock && configured, first = true) { on -> if (on) onEnableAppLock() else onDisableAppLock() }
-                    SwitchRow("Fingerprint", "touchid", vm.auth.biometric && configured, enabled = configured && bioAvail) { vm.auth.setBiometric(it) }
+                    SwitchRow("Fingerprint", "touchid", vm.auth.biometric && configured, enabled = configured && bioAvail) { vm.auth.updateBiometric(it) }
                     GlasmioListRow(
                         "Hidden videos protection",
                         detail = when (vm.auth.method) { LockMethod.Pin -> "PIN"; LockMethod.Pattern -> "Pattern"; LockMethod.None -> "Not set" },
@@ -261,8 +261,8 @@ private fun FolderVisibilitySheet(visible: Boolean, vm: AppViewModel, onDismiss:
                         val shown = key !in vm.hiddenFolders
                         GlasmioListRow(
                             name, detail = "$count", systemName = "folder", showTopSeparator = i > 0,
-                            onClick = { vm.setHiddenFolders(if (shown) vm.hiddenFolders + key else vm.hiddenFolders - key) },
-                            trailing = { GlasmioSwitch(shown, { vm.setHiddenFolders(if (it) vm.hiddenFolders - key else vm.hiddenFolders + key) }) },
+                            onClick = { vm.updateHiddenFolders(if (shown) vm.hiddenFolders + key else vm.hiddenFolders - key) },
+                            trailing = { GlasmioSwitch(shown, { vm.updateHiddenFolders(if (it) vm.hiddenFolders - key else vm.hiddenFolders + key) }) },
                         )
                     }
                 }
