@@ -69,6 +69,9 @@ import io.github.neoruaa.glasmio.ui.GlasmioAlertFieldGroup
 import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField
 import io.github.neoruaa.glasmio.ui.GlasmioBottomSheet
 import io.github.neoruaa.glasmio.ui.GlasmioButton
+import io.github.neoruaa.glasmio.ui.GlasmioIconButton
+import io.github.neoruaa.glasmio.icons.SfIcon
+import androidx.compose.foundation.layout.statusBarsPadding
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
@@ -145,14 +148,30 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
         fun closePlayer() {
             vm.savePosition(playerId, pb.positionMs, pb.durationMs)
             playerId = -1L; landscape = false
-            if (tab != Tab.Reels) pb.stop()
+            if (tab != Tab.Reels && !feedOpen) pb.stop()
         }
         LaunchedEffect(playing?.id) { playing?.let { pb.play(it, vm.savedPosition(it.id), false); pb.applyMuted(false); controlsVisible = true } }
         LaunchedEffect(playerOpen && playing == null) { if (playerOpen && playing == null) closePlayer() }
         LaunchedEffect(controlsVisible, pokes, pb.isPlaying, playerOpen) {
             if (playerOpen && controlsVisible && pb.isPlaying) { delay(3000); controlsVisible = false }
         }
-        LaunchedEffect(tab, playerOpen) { if (tab != Tab.Reels && !playerOpen) pb.stop() }
+        LaunchedEffect(tab, playerOpen, feedOpen) { if (tab != Tab.Reels && !playerOpen && !feedOpen) pb.stop() }
+
+        // ---- Reels-style feed opened from Home / Folders / Liked / Saved / Search
+        var feedList by remember { mutableStateOf<List<VideoItem>?>(null) }
+        var feedStartId by remember { mutableLongStateOf(-1L) }
+        val feedOpen = feedList != null
+        val feedQueue = remember(feedList, vm.hidden) { feedList.orEmpty().filter { it.id !in vm.hidden } }
+        val feedPager = rememberPagerState(pageCount = { feedQueue.size })
+        LaunchedEffect(feedList) {
+            val i = feedQueue.indexOfFirst { it.id == feedStartId }
+            if (i >= 0) feedPager.scrollToPage(i)
+        }
+        LaunchedEffect(feedOpen, feedQueue.isEmpty()) { if (feedOpen && feedQueue.isEmpty()) feedList = null }
+        fun closeFeed() {
+            feedQueue.getOrNull(feedPager.settledPage)?.let { vm.savePosition(it.id, pb.positionMs, it.durationMs) }
+            feedList = null
+        }
 
         // ---- Reels queue (stable order; hiding only removes the item)
         var reelSeed by remember { mutableIntStateOf(0) }
@@ -176,13 +195,14 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
         BackHandler(enabled = !selecting && !playerOpen && vault) { vault = false }
         BackHandler(enabled = !selecting && !playerOpen && settings) { settings = false }
         BackHandler(enabled = selecting) { vm.clearSelection() }
+        BackHandler(enabled = feedOpen && !playerOpen && !selecting) { closeFeed() }
         BackHandler(enabled = playerOpen) { closePlayer() }
 
         fun openVideo(v: VideoItem, list: List<VideoItem>) {
             playerList = list.ifEmpty { listOf(v) }
             playerId = v.id
         }
-        val openFromList: (VideoItem) -> Unit = { v -> openVideo(v, visible.sortedByMode(vm.sort)) }
+        val openFromList: (VideoItem) -> Unit = { v -> feedStartId = v.id; feedList = visible.sortedByMode(vm.sort) }
         val openFromVault: (VideoItem) -> Unit = { v -> openVideo(v, hiddenVideos) }
         val openSettings = {
             context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
@@ -211,15 +231,16 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
         GlasmioBackdropHost(
             modifier = Modifier.fillMaxSize(),
             sampledContent = { _ ->
-                Box(Modifier.fillMaxSize().background(if (playerOpen || tab == Tab.Reels) Color.Black else colors.groupedBackground)) {
+                Box(Modifier.fillMaxSize().background(if (playerOpen || feedOpen || tab == Tab.Reels) Color.Black else colors.groupedBackground)) {
                     // Pages hold glass controls (buttons, sliders, switches). They must not be recorded into the
                     // backdrop they sample, so every page gets its own host over a flat color.
                     GlasmioBackdropHost(
-                        sampledColor = if (playerOpen || tab == Tab.Reels) Color.Black else colors.groupedBackground,
+                        sampledColor = if (playerOpen || feedOpen || tab == Tab.Reels) Color.Black else colors.groupedBackground,
                         modifier = Modifier.fillMaxSize(),
                     ) {
                     when {
                         playerOpen -> PlayerPage(pb) { controlsVisible = !controlsVisible; pokes++ }
+                        feedOpen -> ReelsPage(feedQueue, feedPager, pb, vm, onSource = {})
                         vm.perm == Perm.Denied -> PermissionPage(false, requestPermission, openSettings)
                         vm.loading && vm.all.isEmpty() ->
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { GlasmioProgressIndicator() }
@@ -298,7 +319,21 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
                     )
                 }
 
-                if (!playerOpen) {
+                if (!playerOpen && feedOpen) {
+                    ReelsControls(
+                        feedQueue, feedPager, pb, vm, backdrop, navInset + 8.dp,
+                        onInfo = { info = it }, onSource = {},
+                        onHide = { v -> hideWithAuth(listOf(v.id)) },
+                        showShuffle = false, showSource = false,
+                        onFullPlayer = { v -> openVideo(v, feedQueue) },
+                    )
+                    GlasmioIconButton(
+                        onClick = { closeFeed() },
+                        modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(12.dp),
+                        backdrop = backdrop,
+                    ) { SfIcon("chevron.left", "Back") }
+                }
+                if (!playerOpen && !feedOpen) {
                     if (tab == Tab.Reels && !vault) {
                         ReelsControls(
                             reelQueue, reelsPager, pb, vm, backdrop, dockHeight,

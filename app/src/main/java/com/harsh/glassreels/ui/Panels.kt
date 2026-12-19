@@ -123,16 +123,22 @@ fun BoxScope.ReelsControls(
     onInfo: (VideoItem) -> Unit,
     onSource: () -> Unit,
     onHide: (VideoItem) -> Unit,
+    showShuffle: Boolean = true,
+    showSource: Boolean = true,
+    onFullPlayer: ((VideoItem) -> Unit)? = null,
 ) {
     val v = queue.getOrNull(pager.settledPage.coerceAtMost((queue.size - 1).coerceAtLeast(0))) ?: return
     val liked = v.id in vm.liked
     val saved = v.id in vm.saved
 
+    if (showShuffle) {
     GlasmioIconButton(
         onClick = vm::toggleReelShuffle,
         modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp),
         backdrop = backdrop,
     ) { SfIcon("shuffle", if (vm.reelShuffle) "Shuffle on" else "Shuffle off", tint = if (vm.reelShuffle) GlasmioTheme.colors.accent else GlasmioTheme.colors.content) }
+
+    }
 
     Column(
         Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = bottomPad + 56.dp),
@@ -150,7 +156,8 @@ fun BoxScope.ReelsControls(
             SfIcon(if (vm.reelMuted) "speaker.slash.fill" else "speaker.wave.2.fill", if (vm.reelMuted) "Unmute" else "Mute")
         }
         GlasmioIconButton(onClick = { onInfo(v) }, backdrop = backdrop) { SfIcon("info.circle", "Video information") }
-        GlasmioIconButton(onClick = onSource, backdrop = backdrop) { SfIcon("folder", "Choose Reels folders") }
+        if (showSource) GlasmioIconButton(onClick = onSource, backdrop = backdrop) { SfIcon("folder", "Choose Reels folders") }
+        if (onFullPlayer != null) GlasmioIconButton(onClick = { onFullPlayer(v) }, backdrop = backdrop) { SfIcon("slider.horizontal.3", "Open full player") }
     }
 
     Column(

@@ -130,14 +130,18 @@ fun VideoGridPage(
                             Text(if (allSelected) "Deselect all" else "Select all")
                         }
                         GlasmioIconButton(onClick = vm::clearSelection) { SfIcon("xmark", "Cancel selection") }
-                    } else {
+                    }
+                }
+                if (!selecting) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                         if (onVault != null) GlasmioIconButton(onClick = onVault) { SfIcon("lock.fill", "Hidden videos vault") }
                         if (onSettings != null) GlasmioIconButton(onClick = onSettings) { SfIcon("gearshape", "Settings") }
                         SortMenu(vm)
                         GlasmioIconButton(onClick = vm::toggleList) {
                             SfIcon(if (vm.listMode) "square.grid.2x2" else "list.bullet", if (vm.listMode) "Grid layout" else "List layout")
                         }
-                        if (!vm.listMode && onSettings == null) {
+                        if (!vm.listMode) {
                             GlasmioButton(onClick = vm::toggleColumns) { Text("${vm.columns}×") }
                         }
                     }
