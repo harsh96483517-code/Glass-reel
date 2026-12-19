@@ -212,6 +212,12 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
             modifier = Modifier.fillMaxSize(),
             sampledContent = { _ ->
                 Box(Modifier.fillMaxSize().background(if (playerOpen || tab == Tab.Reels) Color.Black else colors.groupedBackground)) {
+                    // Pages hold glass controls (buttons, sliders, switches). They must not be recorded into the
+                    // backdrop they sample, so every page gets its own host over a flat color.
+                    GlasmioBackdropHost(
+                        sampledColor = if (playerOpen || tab == Tab.Reels) Color.Black else colors.groupedBackground,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
                     when {
                         playerOpen -> PlayerPage(pb) { controlsVisible = !controlsVisible; pokes++ }
                         vm.perm == Perm.Denied -> PermissionPage(false, requestPermission, openSettings)
@@ -277,6 +283,7 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
                                 else -> Unit
                             }
                         }
+                    }
                     }
                 }
             },

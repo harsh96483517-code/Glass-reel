@@ -50,6 +50,8 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val crash = java.io.File(filesDir, "last_crash.txt")
+        if (crash.exists()) { showCrash(crash); return }
         enableEdgeToEdge()
         updatePerm()
         if (vm.perm == Perm.Denied) requestPerm() else vm.refresh()
@@ -69,5 +71,33 @@ class MainActivity : FragmentActivity() {
         val before = vm.perm
         updatePerm()
         if (vm.perm != Perm.Denied && (before != vm.perm || vm.all.isEmpty())) vm.refresh()
+    }
+
+    /** Plain-view error screen (no Glasmio) so a startup crash can be read and copied. */
+    private fun showCrash(file: java.io.File) {
+        val text = file.readText()
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        val tv = android.widget.TextView(this).apply {
+            this.text = text; textSize = 11f; setTextIsSelectable(true); setPadding(pad, pad, pad, pad)
+        }
+        val copy = android.widget.Button(this).apply {
+            this.text = "Copy error"
+            setOnClickListener {
+                val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("crash", text))
+            }
+        }
+        val retry = android.widget.Button(this).apply {
+            this.text = "Clear and restart"
+            setOnClickListener { file.delete(); recreate() }
+        }
+        val col = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(pad, pad * 3, pad, pad)
+            addView(android.widget.TextView(context).apply { this.text = "Glass Reels crashed last time"; textSize = 18f })
+            addView(copy); addView(retry)
+            addView(android.widget.ScrollView(context).apply { addView(tv) })
+        }
+        setContentView(col)
     }
 }
