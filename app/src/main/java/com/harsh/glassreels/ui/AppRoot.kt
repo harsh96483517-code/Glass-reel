@@ -127,6 +127,22 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
             onDispose { owner?.lifecycle?.removeObserver(obs) }
         }
 
+        // ---- Reels-style feed opened from Home / Folders / Liked / Saved / Search
+        var feedList by remember { mutableStateOf<List<VideoItem>?>(null) }
+        var feedStartId by remember { mutableLongStateOf(-1L) }
+        val feedOpen = feedList != null
+        val feedQueue = remember(feedList, vm.hidden) { feedList.orEmpty().filter { it.id !in vm.hidden } }
+        val feedPager = rememberPagerState(pageCount = { feedQueue.size })
+        LaunchedEffect(feedList) {
+            val i = feedQueue.indexOfFirst { it.id == feedStartId }
+            if (i >= 0) feedPager.scrollToPage(i)
+        }
+        LaunchedEffect(feedOpen, feedQueue.isEmpty()) { if (feedOpen && feedQueue.isEmpty()) feedList = null }
+        fun closeFeed() {
+            feedQueue.getOrNull(feedPager.settledPage)?.let { vm.savePosition(it.id, pb.positionMs, it.durationMs) }
+            feedList = null
+        }
+
         LaunchedEffect(locked) { if (locked) pb.pause() }
         val secure = vm.appLock && vm.auth.configured
         LaunchedEffect(secure) {
@@ -156,22 +172,6 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
             if (playerOpen && controlsVisible && pb.isPlaying) { delay(3000); controlsVisible = false }
         }
         LaunchedEffect(tab, playerOpen, feedOpen) { if (tab != Tab.Reels && !playerOpen && !feedOpen) pb.stop() }
-
-        // ---- Reels-style feed opened from Home / Folders / Liked / Saved / Search
-        var feedList by remember { mutableStateOf<List<VideoItem>?>(null) }
-        var feedStartId by remember { mutableLongStateOf(-1L) }
-        val feedOpen = feedList != null
-        val feedQueue = remember(feedList, vm.hidden) { feedList.orEmpty().filter { it.id !in vm.hidden } }
-        val feedPager = rememberPagerState(pageCount = { feedQueue.size })
-        LaunchedEffect(feedList) {
-            val i = feedQueue.indexOfFirst { it.id == feedStartId }
-            if (i >= 0) feedPager.scrollToPage(i)
-        }
-        LaunchedEffect(feedOpen, feedQueue.isEmpty()) { if (feedOpen && feedQueue.isEmpty()) feedList = null }
-        fun closeFeed() {
-            feedQueue.getOrNull(feedPager.settledPage)?.let { vm.savePosition(it.id, pb.positionMs, it.durationMs) }
-            feedList = null
-        }
 
         // ---- Reels queue (stable order; hiding only removes the item)
         var reelSeed by remember { mutableIntStateOf(0) }
