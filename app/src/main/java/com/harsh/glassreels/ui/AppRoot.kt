@@ -14,6 +14,19 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import android.app.Activity
+import android.content.pm.ActivityInfo
+import kotlinx.coroutines.delay
+import com.harsh.glassreels.data.sortedByMode
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -35,6 +48,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
@@ -42,6 +56,8 @@ import androidx.compose.ui.unit.sp
 import com.harsh.glassreels.data.Flag
 import com.harsh.glassreels.data.VideoItem
 import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.core.GlassAppearance
+import io.github.neoruaa.glasmio.core.glasmioColorScheme
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
 import io.github.neoruaa.glasmio.icons.SfSymbol
 import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationBarWithTrailingItem
@@ -58,7 +74,9 @@ import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 import io.github.neoruaa.glasmio.ui.NavigationBarSurfaceHeight
 
-enum class Tab { Home, Folders, Liked, Saved, Search }
+enum class Tab { Home, Folders, Reels, Liked, Saved, Search }
+
+private enum class AuthFlow { None, Setup, Unlock }
 
 private data class PageKey(val tab: Tab, val folder: String?, val collection: Long?)
 
@@ -67,68 +85,167 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
     val context = LocalContext.current
     val dark = when (vm.themeMode) { 1 -> false; 2 -> true; else -> isSystemInDarkTheme() }
 
-    GlasmioTheme(isDark = dark) {
+    val scheme = remember(dark, vm.accent) { glasmioColorScheme(dark).copy(primary = AccentColors[vm.accent.coerceIn(0, AccentColors.lastIndex)]) }
+    GlasmioTheme(isDark = dark, colorScheme = scheme, appearance = GlassAppearance(glassDiffusion = vm.glassIntensity)) {
         val colors = GlasmioTheme.colors
         var tab by rememberSaveable { mutableStateOf(Tab.Home) }
         var folderKey by rememberSaveable { mutableStateOf<String?>(null) }
         var collectionId by rememberSaveable { mutableStateOf<Long?>(null) }
+        var vault by remember { mutableStateOf(false) }
+        var settings by remember { mutableStateOf(false) }
+        var locked by remember { mutableStateOf(vm.appLock && vm.auth.configured) }
+        var lastStop by remember { mutableLongStateOf(0L) }
         var searchOpen by remember { mutableStateOf(false) }
         var collectionSheet by remember { mutableStateOf(false) }
         var moreSheet by remember { mutableStateOf(false) }
         var newCollection by remember { mutableStateOf(false) }
         var deleteConfirm by remember { mutableStateOf(false) }
+        var info by remember { mutableStateOf<VideoItem?>(null) }
+        var sourceSheet by remember { mutableStateOf(false) }
+        var tuneSheet by remember { mutableStateOf(false) }
+        var authFlow by remember { mutableStateOf(AuthFlow.None) }
+        var pendingAuth by remember { mutableStateOf<(() -> Unit)?>(null) }
         val compact = remember { mutableFloatStateOf(0f) }
-        val visible = remember(vm.all, vm.hidden) { vm.all.filter { it.id !in vm.hidden } }
+        val visible = remember(vm.all, vm.hidden, vm.hiddenFolders) { vm.all.filter { it.id !in vm.hidden && it.folderKey !in vm.hiddenFolders } }
+        val hiddenVideos = remember(vm.all, vm.hidden) { vm.all.filter { it.id in vm.hidden } }
         val selecting = vm.selection.isNotEmpty()
+
+        // ---- playback engine (single ExoPlayer, released with the app root)
+        val pb = remember { Playback(context.applicationContext) }
+        DisposableEffect(Unit) { onDispose { pb.release() } }
+        DisposableEffect(context) {
+            val owner = context as? LifecycleOwner
+            val obs = LifecycleEventObserver { _, e ->
+                if (e == Lifecycle.Event.ON_STOP) { pb.pause(); lastStop = System.currentTimeMillis() }
+                if (e == Lifecycle.Event.ON_START && vm.appLock && vm.auth.configured && lastStop > 0 &&
+                    System.currentTimeMillis() - lastStop >= vm.autoLockSec * 1000L) locked = true
+            }
+            owner?.lifecycle?.addObserver(obs)
+            onDispose { owner?.lifecycle?.removeObserver(obs) }
+        }
+
+        LaunchedEffect(locked) { if (locked) pb.pause() }
+        val secure = vm.appLock && vm.auth.configured
+        LaunchedEffect(secure) {
+            val w = (context as Activity).window
+            if (secure) w.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) else w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+
+        // ---- in-app player state
+        var playerList by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
+        var playerId by remember { mutableLongStateOf(-1L) }
+        var controlsVisible by remember { mutableStateOf(true) }
+        var pokes by remember { mutableIntStateOf(0) }
+        var landscape by remember { mutableStateOf(false) }
+        val plist = remember(playerList, vm.hidden) { playerList.filter { it.id !in vm.hidden } }
+        val playing: VideoItem? = if (playerId >= 0) plist.firstOrNull { it.id == playerId } else null
+        val playerOpen = playerId >= 0
+        val playerIdx = plist.indexOfFirst { it.id == playerId }
+
+        fun closePlayer() {
+            vm.savePosition(playerId, pb.positionMs, pb.durationMs)
+            playerId = -1L; landscape = false
+            if (tab != Tab.Reels) pb.stop()
+        }
+        LaunchedEffect(playing?.id) { playing?.let { pb.play(it, vm.savedPosition(it.id), false); pb.setMuted(false); controlsVisible = true } }
+        LaunchedEffect(playerOpen && playing == null) { if (playerOpen && playing == null) closePlayer() }
+        LaunchedEffect(controlsVisible, pokes, pb.isPlaying, playerOpen) {
+            if (playerOpen && controlsVisible && pb.isPlaying) { delay(3000); controlsVisible = false }
+        }
+        LaunchedEffect(tab, playerOpen) { if (tab != Tab.Reels && !playerOpen) pb.stop() }
+
+        // ---- Reels queue (stable order; hiding only removes the item)
+        var reelSeed by remember { mutableIntStateOf(0) }
+        val byId = remember(vm.all) { vm.all.associateBy { it.id } }
+        val reelOrder = remember(vm.all, vm.hiddenFolders, vm.reelFolders, vm.reelShuffle, reelSeed) {
+            val src = vm.all.filter { it.id !in vm.hidden && it.folderKey !in vm.hiddenFolders && (vm.reelFolders.isEmpty() || it.folderKey in vm.reelFolders) }
+            (if (vm.reelShuffle) src.shuffled() else src.sortedByDescending { it.dateAdded }).map { it.id }
+        }
+        val reelQueue = remember(reelOrder, vm.hidden, byId) { reelOrder.mapNotNull { byId[it] }.filter { it.id !in vm.hidden } }
+        val reelsPager = rememberPagerState(pageCount = { reelQueue.size })
+        LaunchedEffect(reelSeed, vm.reelFolders, vm.reelShuffle) { if (reelQueue.isNotEmpty()) reelsPager.scrollToPage(0) }
+
         val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val dockHeight = navInset + NavigationBarSurfaceHeight + 8.dp
         val contentBottom = dockHeight + 28.dp + if (selecting) 68.dp else 0.dp
 
         var collectionIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
-        LaunchedEffect(collectionId, vm.collections) {
-            collectionIds = collectionId?.let { vm.collectionItems(it) } ?: emptySet()
-        }
+        LaunchedEffect(collectionId, vm.collections) { collectionIds = collectionId?.let { vm.collectionItems(it) } ?: emptySet() }
 
-        BackHandler(enabled = !selecting && (folderKey != null || collectionId != null)) { folderKey = null; collectionId = null }
+        BackHandler(enabled = !selecting && !playerOpen && (folderKey != null || collectionId != null)) { folderKey = null; collectionId = null }
+        BackHandler(enabled = !selecting && !playerOpen && vault) { vault = false }
+        BackHandler(enabled = !selecting && !playerOpen && settings) { settings = false }
         BackHandler(enabled = selecting) { vm.clearSelection() }
+        BackHandler(enabled = playerOpen) { closePlayer() }
 
-        // Interim opener until the in-app Media3 player lands in the next phase.
-        val openVideo: (VideoItem) -> Unit = { v ->
-            try {
-                context.startActivity(
-                    Intent(Intent.ACTION_VIEW).setDataAndType(v.uri, "video/*")
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                )
-            } catch (_: ActivityNotFoundException) {
-                Toast.makeText(context, "No video player app found", Toast.LENGTH_SHORT).show()
-            }
+        fun openVideo(v: VideoItem, list: List<VideoItem>) {
+            playerList = list.ifEmpty { listOf(v) }
+            playerId = v.id
         }
+        val openFromList: (VideoItem) -> Unit = { v -> openVideo(v, visible.sortedByMode(vm.sort)) }
+        val openFromVault: (VideoItem) -> Unit = { v -> openVideo(v, hiddenVideos) }
         val openSettings = {
-            context.startActivity(
-                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
-            )
+            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
         }
         val selectedVideos = vm.all.filter { it.id in vm.selection }
+
+        fun shareVideos(list: List<VideoItem>) {
+            val uris = ArrayList<Uri>(list.map { it.uri })
+            if (uris.isEmpty()) return
+            val send = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
+            else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            send.setType("video/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            context.startActivity(Intent.createChooser(send, "Share"))
+        }
+
+        /** Hiding needs a PIN/pattern first so hidden videos can always be recovered. */
+        fun hideWithAuth(ids: List<Long>, after: () -> Unit = {}) {
+            val act = { vm.setFlag(ids, Flag.Hidden, true); after() }
+            if (vm.auth.configured) act() else { pendingAuth = act; authFlow = AuthFlow.Setup }
+        }
+        fun openVault() {
+            if (vm.auth.configured) { pendingAuth = { vault = true; vm.clearSelection() }; authFlow = AuthFlow.Unlock }
+            else { pendingAuth = { vault = true }; authFlow = AuthFlow.Setup }
+        }
 
         GlasmioBackdropHost(
             modifier = Modifier.fillMaxSize(),
             sampledContent = { _ ->
-                Box(Modifier.fillMaxSize().background(colors.groupedBackground)) {
+                Box(Modifier.fillMaxSize().background(if (playerOpen || tab == Tab.Reels) Color.Black else colors.groupedBackground)) {
                     when {
-                        vm.perm == Perm.Denied ->
-                            PermissionPage(false, requestPermission, openSettings)
+                        playerOpen -> PlayerPage(pb) { controlsVisible = !controlsVisible; pokes++ }
+                        vm.perm == Perm.Denied -> PermissionPage(false, requestPermission, openSettings)
                         vm.loading && vm.all.isEmpty() ->
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { GlasmioProgressIndicator() }
-                        else -> Crossfade(PageKey(tab, folderKey, collectionId), animationSpec = tween(220), label = "page") { page ->
+                        settings -> SettingsPage(
+                            vm, contentBottom, onBack = { settings = false },
+                            onSourceFolders = { sourceSheet = true },
+                            onEnableAppLock = {
+                                if (vm.auth.configured) vm.updateAppLock(true)
+                                else { pendingAuth = { vm.updateAppLock(true) }; authFlow = AuthFlow.Setup }
+                            },
+                            onDisableAppLock = { pendingAuth = { vm.updateAppLock(false) }; authFlow = AuthFlow.Unlock },
+                            onChangeSecret = {
+                                if (vm.auth.configured) { pendingAuth = { authFlow = AuthFlow.Setup }; authFlow = AuthFlow.Unlock }
+                                else authFlow = AuthFlow.Setup
+                            },
+                            onRemoveSecret = { pendingAuth = { vm.disableLock() }; authFlow = AuthFlow.Unlock },
+                        )
+                        vault -> VideoGridPage(
+                            "Hidden", hiddenVideos, vm, contentBottom, "eye.slash", "Nothing hidden",
+                            "Videos you hide are kept here. Originals are never deleted.", openFromVault,
+                            onBack = { vault = false },
+                        )
+                        tab == Tab.Reels -> ReelsPage(reelQueue, reelsPager, pb, vm, onSource = { sourceSheet = true })
+                        else -> Crossfade(PageKey(tab, folderKey, collectionId), animationSpec = tween(if (vm.reduceMotion) 0 else 220), label = "page") { page ->
                             when (page.tab) {
                                 Tab.Home -> VideoGridPage(
                                     "Videos", visible, vm, contentBottom, "film", "No videos found",
-                                    "Videos stored on this phone appear here automatically.", openVideo,
+                                    "Videos stored on this phone appear here automatically.", openFromList,
+                                    onVault = ::openVault,
+                                    onSettings = { settings = true },
                                     banner = if (vm.perm == Perm.Partial) ({
-                                        Row(
-                                            Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
+                                        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                             Text("Showing only the videos you selected.", color = colors.secondaryContent, fontSize = 13.sp, modifier = Modifier.weight(1f))
                                             GlasmioButton(onClick = requestPermission) { Text("Select more") }
                                         }
@@ -139,29 +256,25 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
                                         vm.collections.firstOrNull { it.id == page.collection }?.name ?: "Collection",
                                         visible.filter { it.id in collectionIds }, vm, contentBottom, "rectangle.stack",
                                         "Empty collection", "Select videos anywhere and choose Collection to add them here.",
-                                        openVideo, onBack = { collectionId = null },
+                                        openFromList, onBack = { collectionId = null },
                                     )
                                     page.folder != null -> VideoGridPage(
                                         visible.firstOrNull { it.folderKey == page.folder }?.folderName ?: "Folder",
                                         visible.filter { it.folderKey == page.folder }, vm, contentBottom, "folder",
                                         "Folder is empty", "No visible videos in this folder.",
-                                        openVideo, onBack = { folderKey = null },
+                                        openFromList, onBack = { folderKey = null },
                                     )
-                                    else -> FoldersPage(
-                                        vm, visible, contentBottom,
-                                        onOpenFolder = { folderKey = it },
-                                        onOpenCollection = { collectionId = it.id },
-                                    )
+                                    else -> FoldersPage(vm, visible, contentBottom, onOpenFolder = { folderKey = it }, onOpenCollection = { collectionId = it.id })
                                 }
                                 Tab.Liked -> VideoGridPage(
                                     "Liked", visible.filter { it.id in vm.liked }, vm, contentBottom, "heart",
-                                    "No liked videos", "Long-press videos and tap Like to collect them here.", openVideo,
+                                    "No liked videos", "Long-press videos and tap Like to collect them here.", openFromList,
                                 )
                                 Tab.Saved -> VideoGridPage(
                                     "Saved", visible.filter { it.id in vm.saved }, vm, contentBottom, "star",
-                                    "No saved videos", "Saved videos are kept separately from Liked. Nothing is duplicated.", openVideo,
+                                    "No saved videos", "Saved videos are kept separately from Liked. Nothing is duplicated.", openFromList,
                                 )
-                                Tab.Search -> Unit
+                                else -> Unit
                             }
                         }
                     }
@@ -172,21 +285,35 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
                     listOf(
                         GlasmioTabItem(Tab.Home, "Home", if (tab == Tab.Home) SfSymbol.HouseFilled else SfSymbol.House),
                         GlasmioTabItem(Tab.Folders, "Folders", if (tab == Tab.Folders) SfSymbol.SquareStackFilled else SfSymbol.SquareStack),
+                        GlasmioTabItem(Tab.Reels, "Reels", if (tab == Tab.Reels) SfSymbol.PlayFilled else SfSymbol.ForwardFilled),
                         GlasmioTabItem(Tab.Liked, "Liked", SfSymbol.Heart),
                         GlasmioTabItem(Tab.Saved, "Saved", if (tab == Tab.Saved) SfSymbol.StarFilled else SfSymbol.Star),
                     )
                 }
-                AnimatedVisibility(
-                    visible = selecting,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = dockHeight + 10.dp).padding(horizontal = 20.dp),
-                    enter = fadeIn() + slideInVertically { it / 2 },
-                    exit = fadeOut() + slideOutVertically { it / 2 },
-                ) {
-                    val allLiked = selectedVideos.isNotEmpty() && selectedVideos.all { it.id in vm.liked }
-                    val allSaved = selectedVideos.isNotEmpty() && selectedVideos.all { it.id in vm.saved }
-                    SelectionDock(
-                        actions = listOf(
+
+                if (!playerOpen) {
+                    if (tab == Tab.Reels && !vault) {
+                        ReelsControls(
+                            reelQueue, reelsPager, pb, vm, backdrop, dockHeight,
+                            onInfo = { info = it }, onSource = { sourceSheet = true },
+                            onHide = { v -> hideWithAuth(listOf(v.id)) },
+                        )
+                    }
+                    AnimatedVisibility(
+                        visible = selecting,
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = dockHeight + 10.dp).padding(horizontal = 20.dp),
+                        enter = fadeIn() + slideInVertically { it / 2 },
+                        exit = fadeOut() + slideOutVertically { it / 2 },
+                    ) {
+                        val allLiked = selectedVideos.isNotEmpty() && selectedVideos.all { it.id in vm.liked }
+                        val allSaved = selectedVideos.isNotEmpty() && selectedVideos.all { it.id in vm.saved }
+                        val actions = if (vault) listOf(
                             DockAction("trash", "Delete", colors.destructive) { deleteConfirm = true },
+                            DockAction("eye", "Unhide") { vm.setFlag(vm.selection, Flag.Hidden, false); vm.clearSelection() },
+                            DockAction("square.and.arrow.up", "Share") { shareVideos(selectedVideos) },
+                        ) else listOf(
+                            DockAction("trash", "Delete", colors.destructive) { deleteConfirm = true },
+                            DockAction("eye.slash", "Hide") { hideWithAuth(vm.selection.toList()) { vm.clearSelection() } },
                             DockAction(if (allSaved) "star.fill" else "star", if (allSaved) "Unsave" else "Save") {
                                 vm.setFlag(vm.selection, Flag.Save, !allSaved); vm.clearSelection()
                             },
@@ -195,81 +322,88 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
                             },
                             DockAction("rectangle.stack.badge.plus", "Collection") { collectionSheet = true },
                             DockAction("ellipsis", "More") { moreSheet = true },
-                        ),
+                        )
+                        SelectionDock(actions = actions, backdrop = backdrop)
+                    }
+
+                    GlasmioNavigationBarWithTrailingItem(
+                        items = tabs,
+                        trailingItem = GlasmioTabItem(Tab.Search, "Search", SfSymbol.Search),
+                        selectedKey = tab,
+                        onSelected = { t ->
+                            if (t == Tab.Search) searchOpen = true else {
+                                if (t != tab) { folderKey = null; collectionId = null; vault = false; settings = false; vm.clearSelection() }
+                                if (t == Tab.Reels) reelSeed++
+                                tab = t
+                            }
+                        },
+                        onReselect = { t ->
+                            if (t == Tab.Folders) { folderKey = null; collectionId = null }
+                            if (t == Tab.Reels) reelSeed++
+                            vault = false; settings = false
+                        },
+                        onExpand = {},
+                        compactProgress = compact,
+                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                            .padding(horizontal = 12.dp).padding(bottom = 8.dp).padding(bottom = navInset),
                         backdrop = backdrop,
+                    )
+                } else if (playing != null) {
+                    val activity = context as Activity
+                    PlayerControls(
+                        visible = controlsVisible, pb = pb, vm = vm, video = playing,
+                        hasPrev = playerIdx > 0, hasNext = playerIdx in 0 until plist.lastIndex, backdrop = backdrop,
+                        onPoke = { pokes++ },
+                        onBack = { closePlayer() },
+                        onPrev = { plist.getOrNull(playerIdx - 1)?.let { playerId = it.id } },
+                        onNext = { plist.getOrNull(playerIdx + 1)?.let { playerId = it.id } },
+                        onInfo = { info = playing },
+                        onShare = { shareVideos(listOf(playing)) },
+                        onRotate = {
+                            landscape = !landscape
+                            activity.requestedOrientation = if (landscape) ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                        },
+                        onTune = { tuneSheet = true },
+                        onHide = {
+                            val next = plist.getOrNull(playerIdx + 1) ?: plist.getOrNull(playerIdx - 1)
+                            hideWithAuth(listOf(playing.id)) { if (next != null) playerId = next.id }
+                        },
                     )
                 }
 
-                GlasmioNavigationBarWithTrailingItem(
-                    items = tabs,
-                    trailingItem = GlasmioTabItem(Tab.Search, "Search", SfSymbol.Search),
-                    selectedKey = tab,
-                    onSelected = { t ->
-                        if (t == Tab.Search) searchOpen = true else {
-                            if (t != tab) { folderKey = null; collectionId = null }
-                            tab = t
-                        }
-                    },
-                    onReselect = { t -> if (t == Tab.Folders) { folderKey = null; collectionId = null } },
-                    onExpand = {},
-                    compactProgress = compact,
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                        .padding(horizontal = 20.dp).padding(bottom = 8.dp)
-                        .padding(bottom = navInset),
-                    backdrop = backdrop,
-                )
-
-                SearchSheet(searchOpen, vm, visible, onDismiss = { searchOpen = false }, onOpen = openVideo)
-
+                SearchSheet(searchOpen, vm, visible, onDismiss = { searchOpen = false }, onOpen = openFromList)
                 CollectionSheet(
-                    visible = collectionSheet, vm = vm,
-                    onDismiss = { collectionSheet = false },
+                    visible = collectionSheet, vm = vm, onDismiss = { collectionSheet = false },
                     onPicked = { id -> vm.addToCollection(id, vm.selection); collectionSheet = false; vm.clearSelection() },
                     onNew = { collectionSheet = false; newCollection = true },
                 )
+                VideoInfoSheet(info, onDismiss = { info = null })
+                ReelSourceSheet(sourceSheet, vm, visible, onDismiss = { sourceSheet = false })
+                TuneSheet(tuneSheet, pb, onDismiss = { tuneSheet = false })
 
                 GlasmioBottomSheet(visible = moreSheet, onDismissRequest = { moreSheet = false }, fitContent = true, title = "More") {
                     Box(Modifier.fillMaxWidth().padding(16.dp)) {
                         GlasmioGroupedList {
-                            GlasmioListRow("Share", systemName = "square.and.arrow.up", showTopSeparator = false, onClick = {
-                                moreSheet = false
-                                val uris = ArrayList<Uri>(selectedVideos.map { it.uri })
-                                if (uris.isNotEmpty()) {
-                                    val send = if (uris.size == 1)
-                                        Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
-                                    else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-                                    send.setType("video/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    context.startActivity(Intent.createChooser(send, "Share videos"))
-                                }
-                            })
-                            GlasmioListRow("Remove from Liked", systemName = "heart.slash", onClick = {
-                                vm.setFlag(vm.selection, Flag.Like, false); moreSheet = false; vm.clearSelection()
-                            })
-                            GlasmioListRow("Remove from Saved", systemName = "star.slash", onClick = {
-                                vm.setFlag(vm.selection, Flag.Save, false); moreSheet = false; vm.clearSelection()
-                            })
+                            GlasmioListRow("Share", systemName = "square.and.arrow.up", showTopSeparator = false, onClick = { moreSheet = false; shareVideos(selectedVideos) })
+                            GlasmioListRow("Remove from Liked", systemName = "heart.slash", onClick = { vm.setFlag(vm.selection, Flag.Like, false); moreSheet = false; vm.clearSelection() })
+                            GlasmioListRow("Remove from Saved", systemName = "star.slash", onClick = { vm.setFlag(vm.selection, Flag.Save, false); moreSheet = false; vm.clearSelection() })
                         }
                     }
                 }
 
                 var newName by remember(newCollection) { mutableStateOf(TextFieldValue("")) }
                 GlasmioAlertDialog(
-                    visible = newCollection,
-                    onDismissRequest = { newCollection = false },
-                    title = "New collection",
-                    message = "Videos are only referenced. Files are never moved or copied.",
+                    visible = newCollection, onDismissRequest = { newCollection = false },
+                    title = "New collection", message = "Videos are only referenced. Files are never moved or copied.",
                     buttons = listOf(
                         GlasmioAlertButtonSpec("Cancel", { newCollection = false }, role = GlasmioAlertButtonRole.Cancel),
-                        GlasmioAlertButtonSpec("Create", {
-                            vm.createCollection(newName.text, vm.selection); newCollection = false; vm.clearSelection()
-                        }, enabled = newName.text.isNotBlank()),
+                        GlasmioAlertButtonSpec("Create", { vm.createCollection(newName.text, vm.selection); newCollection = false; vm.clearSelection() }, enabled = newName.text.isNotBlank()),
                     ),
                 ) { GlasmioAlertFieldGroup { GlasmioAlertTextField(newName, { newName = it }, placeholder = "Collection name") } }
 
                 val n = vm.selection.size
                 GlasmioAlertDialog(
-                    visible = deleteConfirm,
-                    onDismissRequest = { deleteConfirm = false },
+                    visible = deleteConfirm, onDismissRequest = { deleteConfirm = false },
                     title = if (n == 1) "Delete 1 video?" else "Delete $n videos?",
                     message = "This permanently deletes the original video file${if (n == 1) "" else "s"} from your phone. Android will ask you to confirm once more. To keep a video but remove it from view, use Hide instead.",
                     buttons = listOf(
@@ -277,6 +411,30 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
                         GlasmioAlertButtonSpec("Delete", { deleteConfirm = false; requestDelete(vm.selection.toList()) }, role = GlasmioAlertButtonRole.Destructive),
                     ),
                 )
+
+                // ---- authentication overlays (above everything)
+                if (authFlow != AuthFlow.None) {
+                    Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}) {
+                        if (authFlow == AuthFlow.Setup) {
+                            SecretSetup(
+                                vm.auth,
+                                onDone = { authFlow = AuthFlow.None; pendingAuth?.invoke(); pendingAuth = null },
+                                onCancel = { authFlow = AuthFlow.None; pendingAuth = null },
+                            )
+                        } else {
+                            LockScreen(
+                                vm.auth, "Hidden videos",
+                                onSuccess = { authFlow = AuthFlow.None; pendingAuth?.invoke(); pendingAuth = null },
+                                onCancel = { authFlow = AuthFlow.None; pendingAuth = null },
+                            )
+                        }
+                    }
+                }
+                if (locked) {
+                    Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}) {
+                        LockScreen(vm.auth, "Glass Reels is locked", onSuccess = { locked = false }, onCancel = null)
+                    }
+                }
             },
         )
     }

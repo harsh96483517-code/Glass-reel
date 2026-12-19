@@ -28,4 +28,8 @@ dependencies {
     implementation(project(":glasmio-scaffold"))
     implementation(project(":glasmio-preference"))
     implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.fragment:fragment:1.8.5")
+    implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.media3:media3-exoplayer:1.8.0")
+    implementation("androidx.media3:media3-ui:1.8.0")
 }

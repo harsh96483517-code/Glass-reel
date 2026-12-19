@@ -88,6 +88,8 @@ fun VideoGridPage(
     onOpen: (VideoItem) -> Unit,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
+    onVault: (() -> Unit)? = null,
+    onSettings: (() -> Unit)? = null,
     banner: (@Composable () -> Unit)? = null,
 ) {
     val colors = GlasmioTheme.colors
@@ -129,11 +131,13 @@ fun VideoGridPage(
                         }
                         GlasmioIconButton(onClick = vm::clearSelection) { SfIcon("xmark", "Cancel selection") }
                     } else {
+                        if (onVault != null) GlasmioIconButton(onClick = onVault) { SfIcon("lock.fill", "Hidden videos vault") }
+                        if (onSettings != null) GlasmioIconButton(onClick = onSettings) { SfIcon("gearshape", "Settings") }
                         SortMenu(vm)
                         GlasmioIconButton(onClick = vm::toggleList) {
                             SfIcon(if (vm.listMode) "square.grid.2x2" else "list.bullet", if (vm.listMode) "Grid layout" else "List layout")
                         }
-                        if (!vm.listMode) {
+                        if (!vm.listMode && onSettings == null) {
                             GlasmioButton(onClick = vm::toggleColumns) { Text("${vm.columns}×") }
                         }
                     }

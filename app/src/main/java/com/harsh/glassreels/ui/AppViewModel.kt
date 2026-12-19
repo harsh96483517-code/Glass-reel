@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.harsh.glassreels.data.AuthManager
 import com.harsh.glassreels.data.FlagStore
 import com.harsh.glassreels.data.Flag
 import com.harsh.glassreels.data.MediaStoreSource
@@ -26,6 +27,7 @@ enum class Perm { Unknown, Granted, Partial, Denied }
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val store = FlagStore(app)
     private val prefs = app.getSharedPreferences("prefs", Context.MODE_PRIVATE)
+    val auth = AuthManager(app)
 
     var all by mutableStateOf<List<VideoItem>>(emptyList()); private set
     var loading by mutableStateOf(false); private set
@@ -41,6 +43,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var columns by mutableIntStateOf(prefs.getInt("columns", 2).coerceIn(2, 3)); private set
     var listMode by mutableStateOf(prefs.getBoolean("list", false)); private set
     var themeMode by mutableIntStateOf(prefs.getInt("theme", 0)); private set // 0 system, 1 light, 2 dark
+
+    var reelFolders by mutableStateOf<Set<String>>(prefs.getStringSet("reelFolders", emptySet())?.toSet() ?: emptySet()); private set
+    var reelShuffle by mutableStateOf(prefs.getBoolean("reelShuffle", true)); private set
+    var reelMuted by mutableStateOf(prefs.getBoolean("reelMuted", false)); private set
+
+    var hiddenFolders by mutableStateOf<Set<String>>(prefs.getStringSet("hiddenFolders", emptySet())?.toSet() ?: emptySet()); private set
+    var accent by mutableIntStateOf(prefs.getInt("accent", 0)); private set
+    var glassIntensity by androidx.compose.runtime.mutableFloatStateOf(prefs.getFloat("glass", 0.5f)); private set
+    var reduceMotion by mutableStateOf(prefs.getBoolean("reduceMotion", false)); private set
+    var reelAutoplay by mutableStateOf(prefs.getBoolean("reelAutoplay", true)); private set
+    var rememberPos by mutableStateOf(prefs.getBoolean("rememberPos", true)); private set
+    var appLock by mutableStateOf(prefs.getBoolean("appLock", false)); private set
+    var autoLockSec by mutableIntStateOf(prefs.getInt("autoLockSec", 0)); private set
 
     private var pendingDelete: List<Long> = emptyList()
 
@@ -138,4 +153,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleList() { listMode = !listMode; prefs.edit().putBoolean("list", listMode).apply() }
     fun updateTheme(mode: Int) { themeMode = mode; prefs.edit().putInt("theme", mode).apply() }
     fun clearThumbCache() = ThumbLoader.clear()
+
+    // ---- reels preferences
+    fun setReelFolders(s: Set<String>) { reelFolders = s; prefs.edit().putStringSet("reelFolders", s).apply() }
+    fun toggleReelShuffle() { reelShuffle = !reelShuffle; prefs.edit().putBoolean("reelShuffle", reelShuffle).apply() }
+    fun setReelMuted(m: Boolean) { reelMuted = m; prefs.edit().putBoolean("reelMuted", m).apply() }
+
+    /** Resume position, only remembered for videos longer than 2 minutes. */
+    fun savedPosition(id: Long): Long = if (rememberPos) prefs.getLong("pos_$id", 0L) else 0L
+    fun savePosition(id: Long, pos: Long, dur: Long) {
+        if (!rememberPos) return
+        val e = prefs.edit()
+        if (dur > 120_000 && pos > 5_000 && pos < dur - 5_000) e.putLong("pos_$id", pos) else e.remove("pos_$id")
+        e.apply()
+    }
+
+    // ---- settings
+    fun setColumns(n: Int) { columns = n.coerceIn(2, 3); prefs.edit().putInt("columns", columns).apply() }
+    fun updateAccent(i: Int) { accent = i; prefs.edit().putInt("accent", i).apply() }
+    fun updateGlass(v: Float) { glassIntensity = v; prefs.edit().putFloat("glass", v).apply() }
+    fun updateReduceMotion(b: Boolean) { reduceMotion = b; prefs.edit().putBoolean("reduceMotion", b).apply() }
+    fun updateReelAutoplay(b: Boolean) { reelAutoplay = b; prefs.edit().putBoolean("reelAutoplay", b).apply() }
+    fun updateRememberPos(b: Boolean) { rememberPos = b; prefs.edit().putBoolean("rememberPos", b).apply() }
+    fun updateAppLock(b: Boolean) { appLock = b; prefs.edit().putBoolean("appLock", b).apply() }
+    fun updateAutoLock(sec: Int) { autoLockSec = sec; prefs.edit().putInt("autoLockSec", sec).apply() }
+    fun disableLock() { auth.disable(); updateAppLock(false) }
+    fun cacheBytes(): Long = ThumbLoader.cacheBytes()
+    fun setHiddenFolders(s: Set<String>) { hiddenFolders = s; prefs.edit().putStringSet("hiddenFolders", s).apply() }
 }

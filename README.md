@@ -1,4 +1,4 @@
-# Glass Reels (Phase 1)
+# Glass Reels (Phase 3)
 
 Offline video library built on the real Glasmio 0.1.6 Liquid Glass modules (included as source modules).
 
@@ -17,9 +17,17 @@ Local: `./gradlew :app:assembleDebug`
 - Delete with confirmation + Android system delete dialog
 - Like / Save are separate and persist (SQLite)
 
-## Not done yet (next phases)
-Reels, in-app player (Media3), Hide + protected vault, fingerprint/pattern/PIN, app lock, editor, settings.
-Tapping a video currently opens it in the phone's video player app.
+## Added in Phase 2
+- Reels tab: full-screen vertical pager, random/shuffle, tap pause/play, mute, progress, like/save/hide/info, folder source chooser; hiding removes the video from the queue and the next one plays
+- In-app Media3 player: seek, +/-10s, prev/next, speed, fit/fill/crop, volume, brightness, rotate, share, info, auto-hide controls, audio focus
+- Hide + protected vault (lock icon on Home): PIN or pattern (salted PBKDF2 hash only) + system fingerprint prompt; multi-select hide/unhide
+
+## Added in Phase 3
+- Settings page (gear icon on Home): theme, accent color, glass intensity, 2/3 columns, reduce motion; rescan, folder visibility, default sort, clear thumbnail cache; Reels options (shuffle, autoplay, start muted, remember position, source folders); privacy (app lock, fingerprint, change/remove PIN or pattern, auto-lock timing); storage info; about, privacy policy, licenses
+- Whole-app lock: asks to unlock at start and when you return after the chosen delay; app is hidden from recent-apps screenshots while lock is on
+
+## Not done yet
+Video editor (trim/rotate/crop/speed export).
 
 ## Not compiled
 This code was written without a compiler available. The first GitHub build may report errors; send them back and they get fixed.

@@ -46,13 +46,13 @@ import io.github.neoruaa.glasmio.ui.GlasmioBottomToolbar
 import io.github.neoruaa.glasmio.glass.render.Backdrop
 
 @Composable
-fun Thumb(video: VideoItem, modifier: Modifier = Modifier, px: Int = 360) {
+fun Thumb(video: VideoItem, modifier: Modifier = Modifier, px: Int = 360, contentScale: ContentScale = ContentScale.Crop) {
     val bmp = rememberThumb(video, px)
     val colors = GlasmioTheme.colors
     Box(modifier.background(colors.systemGray5)) {
         if (bmp != null) {
             val img = remember(bmp) { bmp.asImageBitmap() }
-            Image(img, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Image(img, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = contentScale)
         } else {
             SfIcon("film", null, Modifier.align(Alignment.Center), tint = colors.tertiaryContent, size = 28.dp)
         }

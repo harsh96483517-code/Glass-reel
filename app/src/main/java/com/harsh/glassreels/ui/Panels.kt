@@ -1,0 +1,365 @@
+package com.harsh.glassreels.ui
+
+import android.app.Activity
+import android.content.pm.ActivityInfo
+import android.view.WindowManager
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.media3.ui.AspectRatioFrameLayout
+import com.harsh.glassreels.data.Flag
+import com.harsh.glassreels.data.VideoItem
+import com.harsh.glassreels.data.formatDuration
+import com.harsh.glassreels.data.formatSize
+import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.glass.render.Backdrop
+import io.github.neoruaa.glasmio.icons.SfIcon
+import io.github.neoruaa.glasmio.ui.GlasmioBottomSheet
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioIconButton
+import io.github.neoruaa.glasmio.ui.GlasmioListRow
+import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
+import io.github.neoruaa.glasmio.ui.GlasmioSlider
+import io.github.neoruaa.glasmio.ui.GlasmioSwitch
+import kotlinx.coroutines.delay
+import java.text.DateFormat
+import java.util.Date
+
+private val OnVideoText = TextStyle(color = Color.White, shadow = Shadow(Color.Black.copy(alpha = 0.6f), blurRadius = 10f))
+
+// =============================== REELS ===============================
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ReelsPage(queue: List<VideoItem>, pager: PagerState, pb: Playback, vm: AppViewModel, onSource: () -> Unit) {
+    if (queue.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            EmptyState(
+                "play.rectangle", "No videos for Reels",
+                "Choose which folders feed Reels, or unhide videos. Nothing is deleted.",
+                action = "Choose folders", onAction = onSource,
+            )
+        }
+        return
+    }
+    val current = queue.getOrNull(pager.settledPage.coerceAtMost(queue.size - 1))
+    LaunchedEffect(current?.id) {
+        current?.let { pb.play(it, vm.savedPosition(it.id), true); pb.setMuted(vm.reelMuted); if (!vm.reelAutoplay) pb.pause() }
+    }
+    DisposableEffect(current?.id) {
+        val c = current
+        onDispose { c?.let { vm.savePosition(it.id, pb.positionMs, it.durationMs) } }
+    }
+    LaunchedEffect(Unit) { while (true) { pb.tick(); delay(250) } }
+
+    VerticalPager(state = pager, modifier = Modifier.fillMaxSize(), key = { queue.getOrNull(it)?.id ?: it }) { page ->
+        val v = queue.getOrNull(page) ?: return@VerticalPager
+        Box(
+            Modifier.fillMaxSize().background(Color.Black)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { pb.toggle() },
+        ) {
+            Thumb(v, Modifier.fillMaxSize(), px = 720, contentScale = ContentScale.Fit)
+            if (page == pager.settledPage) PlayerSurfaceView(pb, Modifier.fillMaxSize())
+            if (page == pager.settledPage && pb.currentId == v.id && !pb.isPlaying && pb.error == null) {
+                SfIcon("play.fill", "Paused", Modifier.align(Alignment.Center), tint = Color.White.copy(alpha = 0.85f), size = 64.dp)
+            }
+            if (page == pager.settledPage && pb.error != null) {
+                Text(pb.error.orEmpty(), color = Color.White, modifier = Modifier.align(Alignment.Center).padding(32.dp))
+            }
+        }
+    }
+}
+
+@Composable
+fun BoxScope.ReelsControls(
+    queue: List<VideoItem>,
+    pager: PagerState,
+    pb: Playback,
+    vm: AppViewModel,
+    backdrop: Backdrop,
+    bottomPad: Dp,
+    onInfo: (VideoItem) -> Unit,
+    onSource: () -> Unit,
+    onHide: (VideoItem) -> Unit,
+) {
+    val v = queue.getOrNull(pager.settledPage.coerceAtMost((queue.size - 1).coerceAtLeast(0))) ?: return
+    val liked = v.id in vm.liked
+    val saved = v.id in vm.saved
+
+    GlasmioIconButton(
+        onClick = vm::toggleReelShuffle,
+        modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp),
+        backdrop = backdrop,
+    ) { SfIcon("shuffle", if (vm.reelShuffle) "Shuffle on" else "Shuffle off", tint = if (vm.reelShuffle) GlasmioTheme.colors.accent else GlasmioTheme.colors.content) }
+
+    Column(
+        Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = bottomPad + 56.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        GlasmioIconButton(onClick = { vm.toggleFlag(v.id, Flag.Like) }, backdrop = backdrop) {
+            SfIcon(if (liked) "heart.fill" else "heart", if (liked) "Unlike" else "Like", tint = if (liked) Color(0xFFFF4D6D) else GlasmioTheme.colors.content)
+        }
+        GlasmioIconButton(onClick = { vm.toggleFlag(v.id, Flag.Save) }, backdrop = backdrop) {
+            SfIcon(if (saved) "star.fill" else "star", if (saved) "Unsave" else "Save", tint = if (saved) Color(0xFFFFD60A) else GlasmioTheme.colors.content)
+        }
+        GlasmioIconButton(onClick = { onHide(v) }, backdrop = backdrop) { SfIcon("eye.slash", "Hide from library and Reels") }
+        GlasmioIconButton(onClick = { vm.setReelMuted(!vm.reelMuted); pb.setMuted(vm.reelMuted) }, backdrop = backdrop) {
+            SfIcon(if (vm.reelMuted) "speaker.slash.fill" else "speaker.wave.2.fill", if (vm.reelMuted) "Unmute" else "Mute")
+        }
+        GlasmioIconButton(onClick = { onInfo(v) }, backdrop = backdrop) { SfIcon("info.circle", "Video information") }
+        GlasmioIconButton(onClick = onSource, backdrop = backdrop) { SfIcon("folder", "Choose Reels folders") }
+    }
+
+    Column(
+        Modifier.align(Alignment.BottomStart).fillMaxWidth(0.72f).padding(start = 18.dp, bottom = bottomPad + 56.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(v.name, style = OnVideoText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text("${v.folderName} · ${formatDuration(pb.durationMs.takeIf { it > 0 } ?: v.durationMs)}", style = OnVideoText, fontSize = 12.sp)
+    }
+
+    val dur = pb.durationMs.takeIf { it > 0 } ?: v.durationMs
+    GlasmioSlider(
+        value = if (dur > 0) (pb.positionMs.toFloat() / dur).coerceIn(0f, 1f) else 0f,
+        onValueChange = { pb.seekTo((it * dur).toLong()) },
+        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = bottomPad + 8.dp),
+        backdrop = backdrop,
+    )
+}
+
+// =============================== PLAYER ===============================
+
+@Composable
+fun PlayerPage(pb: Playback, onToggleControls: () -> Unit) {
+    val view = LocalView.current
+    val activity = LocalContext.current as Activity
+    DisposableEffect(Unit) {
+        val window = activity.window
+        val ctl = WindowCompat.getInsetsController(window, view)
+        ctl.hide(WindowInsetsCompat.Type.systemBars())
+        ctl.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose {
+            ctl.show(WindowInsetsCompat.Type.systemBars())
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            window.attributes = window.attributes.also { it.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+    LaunchedEffect(Unit) { while (true) { pb.tick(); delay(250) } }
+    Box(
+        Modifier.fillMaxSize().background(Color.Black)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onToggleControls),
+    ) {
+        PlayerSurfaceView(pb, Modifier.fillMaxSize())
+        pb.error?.let { Text(it, color = Color.White, modifier = Modifier.align(Alignment.Center).padding(32.dp)) }
+    }
+}
+
+@Composable
+fun BoxScope.PlayerControls(
+    visible: Boolean,
+    pb: Playback,
+    vm: AppViewModel,
+    video: VideoItem,
+    hasPrev: Boolean,
+    hasNext: Boolean,
+    backdrop: Backdrop,
+    onPoke: () -> Unit,
+    onBack: () -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onInfo: () -> Unit,
+    onShare: () -> Unit,
+    onRotate: () -> Unit,
+    onTune: () -> Unit,
+    onHide: () -> Unit,
+) {
+    val colors = GlasmioTheme.colors
+    AnimatedVisibility(visible, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
+        Box(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+            Row(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlasmioIconButton(onClick = onBack, backdrop = backdrop) { SfIcon("chevron.left", "Back") }
+                Text(video.name, style = OnVideoText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                GlasmioIconButton(onClick = { onPoke(); onInfo() }, backdrop = backdrop) { SfIcon("info.circle", "Video information") }
+                GlasmioIconButton(onClick = { onPoke(); onShare() }, backdrop = backdrop) { SfIcon("square.and.arrow.up", "Share") }
+                GlasmioIconButton(onClick = { onPoke(); onRotate() }, backdrop = backdrop) { SfIcon("rotate.right", "Rotate screen") }
+            }
+            Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                GlasmioIconButton(onClick = { onPoke(); onPrev() }, enabled = hasPrev, backdrop = backdrop) { SfIcon("backward.end.fill", "Previous video") }
+                GlasmioIconButton(onClick = { onPoke(); pb.seekBy(-10_000) }, backdrop = backdrop) { SfIcon("gobackward.10", "Back 10 seconds") }
+                GlasmioIconButton(onClick = { onPoke(); pb.toggle() }, size = 72.dp, backdrop = backdrop) {
+                    SfIcon(if (pb.isPlaying) "pause.fill" else "play.fill", if (pb.isPlaying) "Pause" else "Play", size = 30.dp)
+                }
+                GlasmioIconButton(onClick = { onPoke(); pb.seekBy(10_000) }, backdrop = backdrop) { SfIcon("goforward.10", "Forward 10 seconds") }
+                GlasmioIconButton(onClick = { onPoke(); onNext() }, enabled = hasNext, backdrop = backdrop) { SfIcon("forward.end.fill", "Next video") }
+            }
+            Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp)) {
+                val dur = pb.durationMs.takeIf { it > 0 } ?: video.durationMs
+                Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+                    Text(formatDuration(pb.positionMs), style = OnVideoText, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    Text(formatDuration(dur), style = OnVideoText, fontSize = 12.sp)
+                }
+                GlasmioSlider(
+                    value = if (dur > 0) (pb.positionMs.toFloat() / dur).coerceIn(0f, 1f) else 0f,
+                    onValueChange = { onPoke(); pb.seekTo((it * dur).toLong()) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                    backdrop = backdrop,
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    val liked = video.id in vm.liked
+                    val saved = video.id in vm.saved
+                    GlasmioIconButton(onClick = { onPoke(); vm.toggleFlag(video.id, Flag.Like) }, backdrop = backdrop) {
+                        SfIcon(if (liked) "heart.fill" else "heart", "Like", tint = if (liked) Color(0xFFFF4D6D) else colors.content)
+                    }
+                    GlasmioIconButton(onClick = { onPoke(); vm.toggleFlag(video.id, Flag.Save) }, backdrop = backdrop) {
+                        SfIcon(if (saved) "star.fill" else "star", "Save", tint = if (saved) Color(0xFFFFD60A) else colors.content)
+                    }
+                    GlasmioIconButton(onClick = onHide, backdrop = backdrop) { SfIcon("eye.slash", "Hide") }
+                    GlasmioIconButton(onClick = { onPoke(); onTune() }, backdrop = backdrop) { SfIcon("slider.horizontal.3", "Speed, display and sound") }
+                }
+            }
+        }
+    }
+}
+
+/** Speed, fit/fill/crop, volume and brightness. */
+@Composable
+fun TuneSheet(visible: Boolean, pb: Playback, onDismiss: () -> Unit) {
+    val colors = GlasmioTheme.colors
+    val activity = LocalContext.current as Activity
+    var brightness by remember { mutableStateOf(0.6f) }
+    GlasmioBottomSheet(visible = visible, onDismissRequest = onDismiss, fitContent = true, title = "Playback") {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("Playback", color = colors.content, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Text("Speed", color = colors.secondaryContent, fontSize = 13.sp)
+            GlasmioSegmentedControl(
+                items = listOf(0.5f to "0.5×", 1f to "1×", 1.25f to "1.25×", 1.5f to "1.5×", 2f to "2×"),
+                selected = pb.speed, onSelected = pb::setSpeed, modifier = Modifier.fillMaxWidth(),
+            )
+            Text("Video size", color = colors.secondaryContent, fontSize = 13.sp)
+            GlasmioSegmentedControl(
+                items = listOf(
+                    AspectRatioFrameLayout.RESIZE_MODE_FIT to "Fit",
+                    AspectRatioFrameLayout.RESIZE_MODE_FILL to "Fill",
+                    AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "Crop",
+                ),
+                selected = pb.resize, onSelected = { pb.resize = it }, modifier = Modifier.fillMaxWidth(),
+            )
+            Text("Volume", color = colors.secondaryContent, fontSize = 13.sp)
+            GlasmioSlider(pb.volume, pb::setVolume, Modifier.fillMaxWidth())
+            Text("Brightness", color = colors.secondaryContent, fontSize = 13.sp)
+            GlasmioSlider(brightness, {
+                brightness = it
+                activity.window.attributes = activity.window.attributes.also { a -> a.screenBrightness = it.coerceIn(0.02f, 1f) }
+            }, Modifier.fillMaxWidth())
+        }
+    }
+}
+
+// =============================== SHEETS ===============================
+
+@Composable
+fun VideoInfoSheet(video: VideoItem?, onDismiss: () -> Unit) {
+    var last by remember { mutableStateOf<VideoItem?>(null) }
+    if (video != null) last = video
+    val v = last
+    GlasmioBottomSheet(visible = video != null, onDismissRequest = onDismiss, fitContent = true, title = "Video information") {
+        if (v != null) Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text("Video information", color = GlasmioTheme.colors.content, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(10.dp))
+            GlasmioGroupedList {
+                GlasmioListRow("Name", detail = v.name, showTopSeparator = false)
+                GlasmioListRow("Folder", detail = v.folderName)
+                GlasmioListRow("Duration", detail = formatDuration(v.durationMs))
+                GlasmioListRow("Size", detail = formatSize(v.size))
+                GlasmioListRow("Resolution", detail = if (v.width > 0) "${v.width}×${v.height}" else "Unknown")
+                GlasmioListRow("Type", detail = v.mime.ifBlank { "Unknown" })
+                GlasmioListRow("Added", detail = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(v.dateAdded * 1000)))
+            }
+        }
+    }
+}
+
+/** Choose which folders feed Reels. Empty selection = all videos. */
+@Composable
+fun ReelSourceSheet(visible: Boolean, vm: AppViewModel, videos: List<VideoItem>, onDismiss: () -> Unit) {
+    val folders = remember(videos) {
+        videos.groupBy { it.folderKey }.map { (k, l) -> Triple(k, l.first().folderName, l.size) }.sortedBy { it.second.lowercase() }
+    }
+    GlasmioBottomSheet(visible = visible, onDismissRequest = onDismiss, title = "Reels source") {
+        androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().weight(1f).padding(16.dp)) {
+            item {
+                GlasmioGroupedList {
+                    GlasmioListRow(
+                        "Shuffle", systemName = "shuffle", showTopSeparator = false,
+                        onClick = vm::toggleReelShuffle,
+                        trailing = { GlasmioSwitch(vm.reelShuffle, { vm.toggleReelShuffle() }) },
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+            item {
+                GlasmioGroupedList {
+                    GlasmioListRow(
+                        "All videos", systemName = "film", showTopSeparator = false,
+                        onClick = { vm.setReelFolders(emptySet()) },
+                        trailing = { if (vm.reelFolders.isEmpty()) SfIcon("checkmark", "Selected") },
+                    )
+                    folders.forEach { (key, name, count) ->
+                        GlasmioListRow(
+                            name, detail = "$count", systemName = "folder",
+                            onClick = { vm.setReelFolders(if (key in vm.reelFolders) vm.reelFolders - key else vm.reelFolders + key) },
+                            trailing = { if (key in vm.reelFolders) SfIcon("checkmark", "Selected") },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
