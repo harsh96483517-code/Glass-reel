@@ -28,7 +28,14 @@ jobs:
       - name: Build signed release APK
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleRelease -PversionCode=$VERSION_CODE -PversionName=$VERSION_NAME --console=plain
+          # Retry: a dependency download can fail with HTTP 429 / timeouts even though the code is fine.
+          for attempt in 1 2 3; do
+            ./gradlew :app:assembleRelease -PversionCode=$VERSION_CODE -PversionName=$VERSION_NAME --console=plain \
+              -Dorg.gradle.internal.repository.max.retries=6 -Dorg.gradle.internal.repository.initial.backoff=3000 \
+              && break
+            [ "$attempt" = 3 ] && exit 1
+            echo "Build attempt $attempt failed, retrying in 45s..."; sleep 45
+          done
           cp app/build/outputs/apk/release/app-release.apk GlassReels-v$VERSION_NAME.apk
       - uses: actions/upload-artifact@v4
         with:
