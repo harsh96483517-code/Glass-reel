@@ -14,6 +14,8 @@ import com.harsh.glassreels.data.AuthManager
 import com.harsh.glassreels.data.FlagStore
 import com.harsh.glassreels.data.Flag
 import com.harsh.glassreels.data.MediaStoreSource
+import com.harsh.glassreels.data.UpdateInfo
+import com.harsh.glassreels.data.Updater
 import com.harsh.glassreels.data.SortMode
 import com.harsh.glassreels.data.ThumbLoader
 import com.harsh.glassreels.data.VideoCollection
@@ -55,6 +57,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var reelAutoplay by mutableStateOf(prefs.getBoolean("reelAutoplay", true)); private set
     var rememberPos by mutableStateOf(prefs.getBoolean("rememberPos", true)); private set
     var appLock by mutableStateOf(prefs.getBoolean("appLock", false)); private set
+    var reelFill by mutableStateOf(prefs.getBoolean("reelFill", false)); private set       // crop video to fill the whole screen
+    var autoUpdate by mutableStateOf(prefs.getBoolean("autoUpdate", true)); private set
+    var update by mutableStateOf<UpdateInfo?>(null); private set
+    var updateDialog by mutableStateOf(false); private set
+    var updateStatus by mutableStateOf<String?>(null); private set
+    var updateProgress by androidx.compose.runtime.mutableFloatStateOf(-1f); private set  // -1 = not downloading
+    private var checking = false
     var subOn by mutableStateOf(prefs.getBoolean("subOn", true)); private set
     var subSize by androidx.compose.runtime.mutableFloatStateOf(prefs.getFloat("subSize", 18f)); private set
     var subColor by mutableIntStateOf(prefs.getInt("subColor", 0xFFFFFFFF.toInt())); private set
@@ -182,6 +191,52 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun updateReduceMotion(b: Boolean) { reduceMotion = b; prefs.edit().putBoolean("reduceMotion", b).apply() }
     fun updateReelAutoplay(b: Boolean) { reelAutoplay = b; prefs.edit().putBoolean("reelAutoplay", b).apply() }
     fun updateRememberPos(b: Boolean) { rememberPos = b; prefs.edit().putBoolean("rememberPos", b).apply() }
+    fun updateReelFill(b: Boolean) { reelFill = b; prefs.edit().putBoolean("reelFill", b).apply() }
+    fun updateAutoUpdate(b: Boolean) { autoUpdate = b; prefs.edit().putBoolean("autoUpdate", b).apply() }
+    fun hideUpdateDialog() { updateDialog = false }
+
+    /** Asks GitHub Releases for a newer build. [manual] shows the result in Settings even when nothing is new. */
+    fun checkUpdate(manual: Boolean) {
+        if (checking) return
+        checking = true
+        if (manual) updateStatus = "Checking…"
+        viewModelScope.launch {
+            try {
+                val info = Updater.check(getApplication())
+                update = info
+                if (info != null) { updateDialog = true; updateStatus = "Update ${info.tag} available" }
+                else if (manual) updateStatus = "You're up to date"
+            } catch (e: Exception) {
+                if (manual) updateStatus = "Couldn't check: ${e.message ?: "no connection"}"
+            }
+            checking = false
+        }
+    }
+
+    /** Downloads the release APK with the system DownloadManager, then opens the installer. */
+    fun downloadUpdate() {
+        val info = update ?: return
+        if (updateProgress >= 0f) return
+        val app = getApplication<Application>()
+        updateProgress = 0f; updateStatus = null
+        viewModelScope.launch {
+            try {
+                val id = withContext(Dispatchers.IO) { Updater.enqueue(app, info) }
+                while (true) {
+                    val (status, done, total) = withContext(Dispatchers.IO) { Updater.progress(app, id) }
+                    if (total > 0) updateProgress = (done.toFloat() / total).coerceIn(0f, 1f)
+                    if (status == android.app.DownloadManager.STATUS_SUCCESSFUL) {
+                        updateStatus = Updater.install(app, info)
+                        break
+                    }
+                    if (status == android.app.DownloadManager.STATUS_FAILED) { updateStatus = "Download failed. Check your connection and try again."; break }
+                    kotlinx.coroutines.delay(400)
+                }
+            } catch (e: Exception) { updateStatus = "Update failed: ${e.message}" }
+            updateProgress = -1f
+        }
+    }
+
     fun updateSubOn(b: Boolean) { subOn = b; prefs.edit().putBoolean("subOn", b).apply() }
     fun updateSubSize(v: Float) { subSize = v; prefs.edit().putFloat("subSize", v).apply() }
     fun updateSubColor(c: Int) { subColor = c; prefs.edit().putInt("subColor", c).apply() }

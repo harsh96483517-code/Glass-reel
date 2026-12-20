@@ -153,7 +153,7 @@ fun VideoGridPage(
         if (sorted.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }, key = "empty") { EmptyState(emptyIcon, emptyTitle, emptyText) }
         } else if (vm.listMode) {
-            items(sorted, key = { it.id }) { v ->
+            items(sorted, key = { it.id }, contentType = { "row" }) { v ->
                 VideoRow(
                     v, v.id in vm.selection, selecting,
                     onClick = { if (selecting) vm.toggleSelect(v.id) else onOpen(v) },
@@ -161,7 +161,7 @@ fun VideoGridPage(
                 )
             }
         } else {
-            items(sorted, key = { it.id }) { v ->
+            items(sorted, key = { it.id }, contentType = { "cell" }) { v ->
                 VideoCell(
                     v, v.id in vm.selection, selecting, v.id in vm.liked, v.id in vm.saved,
                     onClick = { if (selecting) vm.toggleSelect(v.id) else onOpen(v) },
@@ -280,6 +280,7 @@ private fun CollectionCard(c: VideoCollection, onClick: () -> Unit, onLongClick:
 @Composable
 fun PermissionPage(partial: Boolean, onRequest: () -> Unit, onSettings: () -> Unit) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        AppLogo(84.dp, Modifier.align(Alignment.TopCenter).padding(top = 120.dp))
         EmptyState(
             icon = "video.badge.checkmark",
             title = if (partial) "Limited access" else "Allow video access",

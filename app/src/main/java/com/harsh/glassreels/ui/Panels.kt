@@ -59,6 +59,7 @@ import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.ui.GlasmioBottomSheet
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.ui.GlasmioIconButton
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
@@ -111,7 +112,7 @@ fun ReelsPage(queue: List<VideoItem>, pager: PagerState, pb: Playback, vm: AppVi
             Modifier.fillMaxSize().background(Color.Black)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { pb.toggle() },
         ) {
-            Thumb(v, Modifier.fillMaxSize(), px = 720, contentScale = ContentScale.Fit)
+            Thumb(v, Modifier.fillMaxSize(), px = 720, contentScale = if (vm.reelFill) ContentScale.Crop else ContentScale.Fit, background = Color.Black)
             if (page == pager.settledPage) PlayerSurfaceView(pb, Modifier.fillMaxSize())
             if (page == pager.settledPage) {
                 SubtitleOverlay(pb, vm, 210.dp)
@@ -140,7 +141,8 @@ fun BoxScope.ReelsControls(
     onHide: (VideoItem) -> Unit,
     showShuffle: Boolean = true,
     showSource: Boolean = true,
-    onFullPlayer: ((VideoItem) -> Unit)? = null,
+    fullScreen: Boolean = false,
+    onFullScreen: () -> Unit = {},
     onSubs: () -> Unit = {},
     onPip: () -> Unit = {},
 ) {
@@ -152,6 +154,10 @@ fun BoxScope.ReelsControls(
         Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        // 1x <-> 2x playback speed
+        GlasmioButton(onClick = { pb.applySpeed(if (pb.speed == 1f) 2f else 1f) }) {
+            Text(if (pb.speed == pb.speed.toInt().toFloat()) "${pb.speed.toInt()}×" else "${pb.speed}×")
+        }
         GlasmioIconButton(onClick = onSubs, backdrop = backdrop) {
             SfIcon(if (vm.subOn) "captions.bubble.fill" else "captions.bubble", "Subtitles")
         }
@@ -178,7 +184,13 @@ fun BoxScope.ReelsControls(
         }
         GlasmioIconButton(onClick = { onInfo(v) }, backdrop = backdrop) { SfIcon("info.circle", "Video information") }
         if (showSource) GlasmioIconButton(onClick = onSource, backdrop = backdrop) { SfIcon("folder", "Choose Reels folders") }
-        if (onFullPlayer != null) GlasmioIconButton(onClick = { onFullPlayer(v) }, backdrop = backdrop) { SfIcon("slider.horizontal.3", "Open full player") }
+        // Fill the whole phone screen (e.g. Galaxy A16 5G, 20:9): crops the video to cover the display, no black bars.
+        GlasmioIconButton(onClick = { vm.updateReelFill(!vm.reelFill) }, backdrop = backdrop) {
+            SfIcon("iphone", if (vm.reelFill) "Show whole video" else "Fit to screen", tint = if (vm.reelFill) GlasmioTheme.colors.accent else GlasmioTheme.colors.content)
+        }
+        GlasmioIconButton(onClick = onFullScreen, backdrop = backdrop) {
+            SfIcon(if (fullScreen) "arrow.down.right.and.arrow.up.left" else "arrow.up.left.and.arrow.down.right", if (fullScreen) "Exit full screen" else "Full screen")
+        }
     }
 
     Column(

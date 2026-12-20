@@ -1,4 +1,4 @@
-# Glass Reels v0.3
+# Glass Reels v0.4
 
 Offline video library built on the real Glasmio 0.1.6 Liquid Glass modules (included as source modules).
 
@@ -43,3 +43,18 @@ This code was written without a compiler available. The first GitHub build may r
 - **Picture-in-Picture**: PiP button, play/pause in the window, video aspect ratio, auto-enter on Home, full screen restored on expand,
   pauses if the PiP window is dismissed.
 - New permissions: FOREGROUND_SERVICE, FOREGROUND_SERVICE_MEDIA_PLAYBACK, POST_NOTIFICATIONS (asked once), WAKE_LOCK.
+
+## v0.4
+- New emblem as launcher icon (with themed/monochrome layer) and inside the app (lock screen, permission screen, Settings > About).
+- Reels / feed: the circled slider button is gone; top-right now has a **1x / 2x** speed toggle. New right-rail buttons:
+  **Fit to screen** (crops the video to fill the whole display, e.g. Galaxy A16 5G 20:9, no black bars; remembered) and
+  **Full screen** (landscape). Video screens are edge-to-edge (system bars hidden, drawn under the camera cut-out).
+- Dock: capsule with Home / Folders / Liked / Saved, then a round **Reels** button, then the round **Search** button.
+- Smoother: release builds are non-debuggable, thumbnail decoding limited to 3 at a time, list items typed, lighter transitions.
+- **Auto update + releases**: `.github/workflows/release.yml` builds a signed release APK on every push and, on the default branch,
+  publishes a GitHub Release `v0.4.<run>`. The app checks `harsh96483517-code/Glass-reel` releases on launch (Settings > About to
+  turn off or check manually) and downloads/installs the new APK.
+- Signing: `app/release.jks` is committed so every build has the same signature (required for updates to install over each other).
+  The default passwords are in `app/build.gradle.kts`; to keep the key private, make the repo private or move the keystore into
+  GitHub Secrets (`KEYSTORE_PASSWORD`, `KEY_PASSWORD` are already read from the environment).
+- First install of a release over an older *debug* build needs one uninstall (different signature).

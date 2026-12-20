@@ -147,8 +147,8 @@ fun LockScreen(auth: AuthManager, title: String, onSuccess: () -> Unit, onCancel
         Modifier.fillMaxSize().background(colors.groupedBackground).statusBarsPadding().navigationBarsPadding().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
-        SfIcon("lock.fill", null, tint = colors.content, size = 40.dp)
-        Spacer(Modifier.height(12.dp))
+        AppLogo(84.dp)
+        Spacer(Modifier.height(14.dp))
         Text(title, color = colors.content, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
         Text(
             when {

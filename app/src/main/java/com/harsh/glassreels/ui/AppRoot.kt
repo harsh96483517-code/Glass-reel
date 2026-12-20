@@ -71,7 +71,20 @@ import io.github.neoruaa.glasmio.core.GlassAppearance
 import io.github.neoruaa.glasmio.core.glasmioColorScheme
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
 import io.github.neoruaa.glasmio.icons.SfSymbol
-import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationBarWithTrailingItem
+import io.github.neoruaa.glasmio.scaffold.GlasmioFloatingSearchButton
+import io.github.neoruaa.glasmio.glass.GlassSurfaceStyle
+import io.github.neoruaa.glasmio.ui.CompactBottomControlIconSize
+import io.github.neoruaa.glasmio.ui.CompactBottomControlSize
+import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.ui.AspectRatioFrameLayout
+import com.harsh.glassreels.data.formatSize
 import io.github.neoruaa.glasmio.scaffold.GlasmioProgressIndicator
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
@@ -224,6 +237,33 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
             if (videoScreen) PipHub.update(activity, pb.isPlaying, pb.videoW, pb.videoH) else PipHub.clear(activity)
         }
         LaunchedEffect(videoScreen) { if (!videoScreen) bri.reset() }
+
+        // ---- full screen: landscape option + true edge-to-edge (draws under the camera cut-out, e.g. Galaxy A16 5G)
+        var reelFull by remember { mutableStateOf(false) }
+        LaunchedEffect(videoScreen) { if (!videoScreen) reelFull = false }
+        LaunchedEffect(reelFull) {
+            activity.requestedOrientation = if (reelFull) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+        val rootView = LocalView.current
+        LaunchedEffect(videoScreen, playerOpen) {
+            val w = activity.window
+            val ctl = WindowCompat.getInsetsController(w, rootView)
+            if (videoScreen) {
+                ctl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                ctl.hide(WindowInsetsCompat.Type.systemBars())
+                w.attributes = w.attributes.also { it.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS }
+            } else {
+                ctl.show(WindowInsetsCompat.Type.systemBars())
+                w.attributes = w.attributes.also { it.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT }
+            }
+        }
+        // "Fit to screen": crop the video so it covers the whole display (no black bars).
+        LaunchedEffect(vm.reelFill, playerOpen) {
+            if (!playerOpen) pb.resize = if (vm.reelFill) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+        }
+
+        // ---- app updates (GitHub Releases)
+        LaunchedEffect(Unit) { if (vm.autoUpdate) vm.checkUpdate(false) }
         val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
         LaunchedEffect(videoScreen) {
             if (videoScreen && vm.bgAudio && Build.VERSION.SDK_INT >= 33 &&
@@ -263,6 +303,7 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
         BackHandler(enabled = selecting) { vm.clearSelection() }
         BackHandler(enabled = feedOpen && !playerOpen && !selecting) { closeFeed() }
         BackHandler(enabled = playerOpen) { closePlayer() }
+        BackHandler(enabled = reelFull && !playerOpen) { reelFull = false }
 
         fun openVideo(v: VideoItem, list: List<VideoItem>) {
             playerList = list.ifEmpty { listOf(v) }
@@ -381,7 +422,6 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
                     listOf(
                         GlasmioTabItem(Tab.Home, "Home", if (tab == Tab.Home) SfSymbol.HouseFilled else SfSymbol.House),
                         GlasmioTabItem(Tab.Folders, "Folders", if (tab == Tab.Folders) SfSymbol.SquareStackFilled else SfSymbol.SquareStack),
-                        GlasmioTabItem(Tab.Reels, "Reels", if (tab == Tab.Reels) SfSymbol.PlayFilled else SfSymbol.ForwardFilled),
                         GlasmioTabItem(Tab.Liked, "Liked", SfSymbol.Heart),
                         GlasmioTabItem(Tab.Saved, "Saved", if (tab == Tab.Saved) SfSymbol.StarFilled else SfSymbol.Star),
                     )
@@ -393,7 +433,7 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
                         onInfo = { info = it }, onSource = {},
                         onHide = { v -> hideWithAuth(listOf(v.id)) },
                         showShuffle = false, showSource = false,
-                        onFullPlayer = { v -> openVideo(v, feedQueue) },
+                        fullScreen = reelFull, onFullScreen = { reelFull = !reelFull },
                         onSubs = { subSheet = true },
                         onPip = { PipHub.enter(activity, pb.isPlaying, pb.videoW, pb.videoH) },
                     )
@@ -409,6 +449,7 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
                             reelQueue, reelsPager, pb, vm, backdrop, dockHeight,
                             onInfo = { info = it }, onSource = { sourceSheet = true },
                             onHide = { v -> hideWithAuth(listOf(v.id)) },
+                            fullScreen = reelFull, onFullScreen = { reelFull = !reelFull },
                             onSubs = { subSheet = true },
                             onPip = { PipHub.enter(activity, pb.isPlaying, pb.videoW, pb.videoH) },
                         )
@@ -440,28 +481,51 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
                         SelectionDock(actions = actions, backdrop = backdrop)
                     }
 
-                    GlasmioNavigationBarWithTrailingItem(
-                        items = tabs,
-                        trailingItem = GlasmioTabItem(Tab.Search, "Search", SfSymbol.Search),
-                        selectedKey = tab,
-                        onSelected = { t ->
-                            if (t == Tab.Search) searchOpen = true else {
-                                if (t != tab) { folderKey = null; collectionId = null; vault = false; settings = false; vm.clearSelection() }
-                                if (t == Tab.Reels) reelSeed++
-                                tab = t
-                            }
-                        },
-                        onReselect = { t ->
-                            if (t == Tab.Folders) { folderKey = null; collectionId = null }
-                            if (t == Tab.Reels) reelSeed++
-                            vault = false; settings = false
-                        },
-                        onExpand = {},
-                        compactProgress = compact,
-                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    // Dock = capsule (Home, Folders, Liked, Saved) + two round glass buttons: Reels, then Search.
+                    Row(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                             .padding(horizontal = 12.dp).padding(bottom = 8.dp).padding(bottom = navInset),
-                        backdrop = backdrop,
-                    )
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        GlasmioNavigationBar(
+                            items = tabs,
+                            selectedKey = tab,
+                            onSelected = { t ->
+                                if (t != tab) { folderKey = null; collectionId = null; vault = false; settings = false; vm.clearSelection() }
+                                tab = t
+                            },
+                            onReselect = { t ->
+                                if (t == Tab.Folders) { folderKey = null; collectionId = null }
+                                vault = false; settings = false
+                            },
+                            onExpand = {},
+                            compactProgress = compact,
+                            compactSize = CompactBottomControlSize,
+                            backdrop = backdrop,
+                            modifier = Modifier.weight(1f).height(NavigationBarSurfaceHeight),
+                        )
+                        GlasmioIconButton(
+                            onClick = {
+                                if (tab != Tab.Reels) { folderKey = null; collectionId = null; vault = false; settings = false; vm.clearSelection() }
+                                reelSeed++
+                                tab = Tab.Reels
+                            },
+                            backdrop = backdrop,
+                            style = GlassSurfaceStyle.Navigation,
+                            nativeNavigationFlex = true,
+                            modifier = Modifier.size(NavigationBarSurfaceHeight),
+                        ) {
+                            SfIcon(
+                                SfSymbol.PlayFilled, contentDescription = "Reels", size = CompactBottomControlIconSize,
+                                tint = if (tab == Tab.Reels) colors.accent else colors.content,
+                            )
+                        }
+                        GlasmioFloatingSearchButton(
+                            compactProgress = compact, onClick = { searchOpen = true },
+                            contentDescription = "Search", backdrop = backdrop,
+                        )
+                    }
                 } else if (playing != null) {
                     PlayerControls(
                         visible = controlsVisible, pb = pb, vm = vm, video = playing,
@@ -557,6 +621,22 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
                         }
                     }
                 }
+                GlasmioAlertDialog(
+                    visible = vm.updateDialog && vm.update != null,
+                    onDismissRequest = { vm.hideUpdateDialog() },
+                    title = "Update available",
+                    message = vm.update?.let { u ->
+                        "Glass Reels ${u.tag} is ready (${formatSize(u.size)})." +
+                            (if (u.notes.isNotBlank()) "\n\n" + u.notes.take(280) else "") +
+                            (if (vm.updateProgress >= 0f) "\n\nDownloading… ${(vm.updateProgress * 100).toInt()}%" else "") +
+                            (vm.updateStatus?.let { "\n\n$it" } ?: "")
+                    } ?: "",
+                    buttons = listOf(
+                        GlasmioAlertButtonSpec("Later", { vm.hideUpdateDialog() }, role = GlasmioAlertButtonRole.Cancel),
+                        GlasmioAlertButtonSpec(if (vm.updateProgress >= 0f) "Downloading…" else "Update now", { vm.downloadUpdate() }, enabled = vm.updateProgress < 0f),
+                    ),
+                )
+
                 if (locked) {
                     Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}) {
                         LockScreen(vm.auth, "Glass Reels is locked", onSuccess = { locked = false }, onCancel = null)

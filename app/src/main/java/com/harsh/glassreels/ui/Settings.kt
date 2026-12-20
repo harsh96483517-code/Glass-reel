@@ -216,9 +216,18 @@ fun SettingsPage(
         // ---------------- About
         item { SectionTitle("About") }
         item {
+            Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                AppLogo(76.dp)
+                Spacer(Modifier.height(8.dp))
+                Text("Glass Reels", color = colors.content, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        item {
             Box(Modifier.padding(horizontal = 16.dp)) {
                 GlasmioGroupedList {
                     GlasmioListRow("Glass Reels", detail = version, showTopSeparator = false)
+                    GlasmioListRow("Check for updates", detail = vm.updateStatus ?: "", systemName = "arrow.triangle.2.circlepath", onClick = { vm.checkUpdate(true) })
+                    SwitchRow("Auto-check on launch", "arrow.down.circle", vm.autoUpdate, onChange = vm::updateAutoUpdate)
                     GlasmioListRow("Glasmio framework", detail = "0.1.6", systemName = "sparkles")
                     GlasmioListRow("Privacy policy", systemName = "hand.raised", onClick = { privacy = true })
                     GlasmioListRow("Open-source licenses", systemName = "doc.text", onClick = { licenses = true })
@@ -231,7 +240,7 @@ fun SettingsPage(
 
     GlasmioAlertDialog(
         visible = privacy, onDismissRequest = { privacy = false }, title = "Privacy policy",
-        message = "Glass Reels works completely offline. It has no internet permission, no account, no analytics and never uploads your videos or their metadata. Likes, saves, hidden status and collections are stored only on this phone. PINs and patterns are stored only as salted hashes.",
+        message = "Glass Reels works offline. The only time it uses the internet is to ask GitHub whether a newer version exists and, when you tap Update, to download it. It has no account, no analytics and never uploads your videos or their metadata. Likes, saves, hidden status and collections are stored only on this phone. PINs and patterns are stored only as salted hashes.",
         buttons = listOf(GlasmioAlertButtonSpec("OK", { privacy = false })),
     )
     GlasmioAlertDialog(

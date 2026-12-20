@@ -46,10 +46,10 @@ import io.github.neoruaa.glasmio.ui.GlasmioBottomToolbar
 import io.github.neoruaa.glasmio.glass.render.Backdrop
 
 @Composable
-fun Thumb(video: VideoItem, modifier: Modifier = Modifier, px: Int = 360, contentScale: ContentScale = ContentScale.Crop) {
+fun Thumb(video: VideoItem, modifier: Modifier = Modifier, px: Int = 360, contentScale: ContentScale = ContentScale.Crop, background: Color? = null) {
     val bmp = rememberThumb(video, px)
     val colors = GlasmioTheme.colors
-    Box(modifier.background(colors.systemGray5)) {
+    Box(modifier.background(background ?: colors.systemGray5)) {
         if (bmp != null) {
             val img = remember(bmp) { bmp.asImageBitmap() }
             Image(img, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = contentScale)
@@ -214,3 +214,11 @@ fun SelectionDock(actions: List<DockAction>, backdrop: Backdrop, modifier: Modif
     }
 }
 
+/** The Glass Reels emblem (same artwork as the launcher icon). */
+@Composable
+fun AppLogo(size: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
+    Image(
+        androidx.compose.ui.res.painterResource(com.harsh.glassreels.R.drawable.app_logo), "Glass Reels",
+        modifier.size(size).clip(androidx.compose.foundation.shape.RoundedCornerShape(size * 0.24f)),
+    )
+}
