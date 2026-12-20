@@ -23,7 +23,18 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
+import android.Manifest
 import android.app.Activity
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.PowerManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.launch
 import android.content.pm.ActivityInfo
 import kotlinx.coroutines.delay
 import com.harsh.glassreels.data.sortedByMode
@@ -114,12 +125,27 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
         val selecting = vm.selection.isNotEmpty()
 
         // ---- playback engine (single ExoPlayer, released with the app root)
-        val pb = remember { Playback(context.applicationContext) }
-        DisposableEffect(Unit) { onDispose { pb.release() } }
+        val activity = context as Activity
+        val scope = rememberCoroutineScope()
+        val pb = remember { Playback.get(context) }          // process-wide singleton, never released here
+        val bri = remember { BrightnessState() }
+        bri.window = activity.window
+        bri.Apply()
         DisposableEffect(context) {
             val owner = context as? LifecycleOwner
             val obs = LifecycleEventObserver { _, e ->
-                if (e == Lifecycle.Event.ON_STOP) { pb.pause(); lastStop = System.currentTimeMillis() }
+                if (e == Lifecycle.Event.ON_STOP) {
+                    // Minimized / screen locked / another app: keep the sound (background audio) and drop video decoding.
+                    // If the PiP window itself was dismissed (screen still on), the user is done with it: pause.
+                    val interactive = (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
+                    when {
+                        activity.isInPictureInPictureMode && interactive -> pb.pause()
+                        !vm.bgAudio -> pb.pause()
+                        else -> pb.applyVideoEnabled(false)
+                    }
+                    lastStop = System.currentTimeMillis()
+                }
+                if (e == Lifecycle.Event.ON_START) pb.applyVideoEnabled(true)
                 if (e == Lifecycle.Event.ON_START && vm.appLock && vm.auth.configured && lastStop > 0 &&
                     System.currentTimeMillis() - lastStop >= vm.autoLockSec * 1000L) locked = true
             }
@@ -166,7 +192,47 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
             playerId = -1L; landscape = false
             if (tab != Tab.Reels && !feedOpen) pb.stop()
         }
-        LaunchedEffect(playing?.id) { playing?.let { pb.play(it, vm.savedPosition(it.id), false); pb.applyMuted(false); controlsVisible = true } }
+        SideEffect { if (playerOpen) pb.queue = plist }
+        LaunchedEffect(playing?.id) {
+            playing?.let {
+                val sf = Subs.find(context, it.uri.toString(), it.name)
+                pb.play(it, vm.savedPosition(it.id), false, sf); pb.applyMuted(false); controlsVisible = true
+            }
+        }
+        // Next / Previous pressed in the notification while the full player is open
+        LaunchedEffect(pb.currentId) { if (playerOpen && pb.currentId >= 0 && pb.currentId != playerId && plist.any { it.id == pb.currentId }) playerId = pb.currentId }
+        LaunchedEffect(vm.subOn) { pb.applySubsEnabled(vm.subOn) }
+
+        // ---- subtitles: sheet + manual file picker
+        var subSheet by remember { mutableStateOf(false) }
+        var subMsg by remember { mutableStateOf<String?>(null) }
+        val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) scope.launch {
+                val v = vm.all.firstOrNull { it.id == pb.currentId } ?: return@launch
+                val name = Subs.displayName(context, uri) ?: "subtitle"
+                try {
+                    val sf = Subs.importFile(context, v.uri.toString(), uri, name)
+                    pb.applySub(sf); vm.updateSubOn(true); pb.applySubsEnabled(true); subMsg = null
+                } catch (e: Exception) { subMsg = e.message ?: "Couldn't load that subtitle file." }
+            }
+        }
+
+        // ---- picture-in-picture + brightness lifetime + notification permission
+        val videoScreen = playerOpen || feedOpen || tab == Tab.Reels
+        LaunchedEffect(videoScreen, pb.isPlaying, pb.videoW, pb.videoH, vm.autoPip) {
+            PipHub.enabled = videoScreen; PipHub.autoPip = vm.autoPip
+            if (videoScreen) PipHub.update(activity, pb.isPlaying, pb.videoW, pb.videoH) else PipHub.clear(activity)
+        }
+        LaunchedEffect(videoScreen) { if (!videoScreen) bri.reset() }
+        val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+        LaunchedEffect(videoScreen) {
+            if (videoScreen && vm.bgAudio && Build.VERSION.SDK_INT >= 33 &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                val sp = context.getSharedPreferences("prefs", Context.MODE_PRIVATE)
+                if (!sp.getBoolean("notif_asked", false)) { sp.edit().putBoolean("notif_asked", true).apply(); notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+            }
+        }
         LaunchedEffect(playerOpen && playing == null) { if (playerOpen && playing == null) closePlayer() }
         LaunchedEffect(controlsVisible, pokes, pb.isPlaying, playerOpen) {
             if (playerOpen && controlsVisible && pb.isPlaying) { delay(3000); controlsVisible = false }
@@ -239,8 +305,8 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
                         modifier = Modifier.fillMaxSize(),
                     ) {
                     when {
-                        playerOpen -> PlayerPage(pb) { controlsVisible = !controlsVisible; pokes++ }
-                        feedOpen -> ReelsPage(feedQueue, feedPager, pb, vm, onSource = {})
+                        playerOpen -> PlayerPage(pb, vm, bri, controlsVisible) { controlsVisible = !controlsVisible; pokes++ }
+                        feedOpen -> ReelsPage(feedQueue, feedPager, pb, vm, bri, onSource = {})
                         vm.perm == Perm.Denied -> PermissionPage(false, requestPermission, openSettings)
                         vm.loading && vm.all.isEmpty() ->
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { GlasmioProgressIndicator() }
@@ -263,7 +329,7 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
                             "Videos you hide are kept here. Originals are never deleted.", openFromVault,
                             onBack = { vault = false },
                         )
-                        tab == Tab.Reels -> ReelsPage(reelQueue, reelsPager, pb, vm, onSource = { sourceSheet = true })
+                        tab == Tab.Reels -> ReelsPage(reelQueue, reelsPager, pb, vm, bri, onSource = { sourceSheet = true })
                         else -> Crossfade(PageKey(tab, folderKey, collectionId), animationSpec = tween(if (vm.reduceMotion) 0 else 220), label = "page") { page ->
                             when (page.tab) {
                                 Tab.Home -> VideoGridPage(
@@ -309,6 +375,8 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
                 }
             },
             overlayContent = { backdrop ->
+                if (PipHub.inPip) return@GlasmioBackdropHost      // floating window shows only the video
+                BrightnessIndicator(bri, backdrop, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 12.dp))
                 val tabs = remember(tab) {
                     listOf(
                         GlasmioTabItem(Tab.Home, "Home", if (tab == Tab.Home) SfSymbol.HouseFilled else SfSymbol.House),
@@ -326,6 +394,8 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
                         onHide = { v -> hideWithAuth(listOf(v.id)) },
                         showShuffle = false, showSource = false,
                         onFullPlayer = { v -> openVideo(v, feedQueue) },
+                        onSubs = { subSheet = true },
+                        onPip = { PipHub.enter(activity, pb.isPlaying, pb.videoW, pb.videoH) },
                     )
                     GlasmioIconButton(
                         onClick = { closeFeed() },
@@ -339,6 +409,8 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
                             reelQueue, reelsPager, pb, vm, backdrop, dockHeight,
                             onInfo = { info = it }, onSource = { sourceSheet = true },
                             onHide = { v -> hideWithAuth(listOf(v.id)) },
+                            onSubs = { subSheet = true },
+                            onPip = { PipHub.enter(activity, pb.isPlaying, pb.videoW, pb.videoH) },
                         )
                     }
                     AnimatedVisibility(
@@ -391,7 +463,6 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
                         backdrop = backdrop,
                     )
                 } else if (playing != null) {
-                    val activity = context as Activity
                     PlayerControls(
                         visible = controlsVisible, pb = pb, vm = vm, video = playing,
                         hasPrev = playerIdx > 0, hasNext = playerIdx in 0 until plist.lastIndex, backdrop = backdrop,
@@ -406,6 +477,8 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
                             activity.requestedOrientation = if (landscape) ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                         },
                         onTune = { tuneSheet = true },
+                        onSubs = { subSheet = true },
+                        onPip = { PipHub.enter(activity, pb.isPlaying, pb.videoW, pb.videoH) },
                         onHide = {
                             val next = plist.getOrNull(playerIdx + 1) ?: plist.getOrNull(playerIdx - 1)
                             hideWithAuth(listOf(playing.id)) { if (next != null) playerId = next.id }
@@ -421,7 +494,19 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
                 )
                 VideoInfoSheet(info, onDismiss = { info = null })
                 ReelSourceSheet(sourceSheet, vm, visible, onDismiss = { sourceSheet = false })
-                TuneSheet(tuneSheet, pb, onDismiss = { tuneSheet = false })
+                TuneSheet(tuneSheet, pb, bri, onDismiss = { tuneSheet = false })
+                SubtitleSheet(
+                    visible = subSheet, pb = pb, vm = vm, message = subMsg,
+                    onLoadFile = { picker.launch(arrayOf("*/*")) },
+                    onRemove = {
+                        scope.launch {
+                            val v = vm.all.firstOrNull { it.id == pb.currentId } ?: return@launch
+                            Subs.remove(context, v.uri.toString())
+                            pb.applySub(Subs.find(context, v.uri.toString(), v.name))
+                        }
+                    },
+                    onDismiss = { subSheet = false; subMsg = null },
+                )
 
                 GlasmioBottomSheet(visible = moreSheet, onDismissRequest = { moreSheet = false }, fitContent = true, title = "More") {
                     Box(Modifier.fillMaxWidth().padding(16.dp)) {

@@ -1,6 +1,14 @@
 package com.harsh.glassreels
 
 import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.res.Configuration
+import androidx.core.content.ContextCompat
+import com.harsh.glassreels.ui.PipHub
+import com.harsh.glassreels.ui.Playback
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -48,10 +56,33 @@ class MainActivity : FragmentActivity() {
         permLauncher.launch(list)
     }
 
+    private var pipReceiverOn = false
+
+    /** Play / pause button inside the Picture-in-Picture window. */
+    private val pipReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) {
+            if (i?.action == PipHub.ACTION) Playback.get(this@MainActivity).toggle()
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        PipHub.inPip = isInPictureInPictureMode
+    }
+
+    override fun onDestroy() {
+        if (pipReceiverOn) { runCatching { unregisterReceiver(pipReceiver) }; pipReceiverOn = false }
+        // Really closing the app (not a rotation / system recreate): stop the sound and the notification.
+        if (isFinishing) Playback.get(this).stop()
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val crash = java.io.File(filesDir, "last_crash.txt")
         if (crash.exists()) { showCrash(crash); return }
+        ContextCompat.registerReceiver(this, pipReceiver, IntentFilter(PipHub.ACTION), ContextCompat.RECEIVER_NOT_EXPORTED)
+        pipReceiverOn = true
         enableEdgeToEdge()
         updatePerm()
         if (vm.perm == Perm.Denied) requestPerm() else vm.refresh()

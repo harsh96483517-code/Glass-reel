@@ -1,4 +1,4 @@
-# Glass Reels (Phase 3)
+# Glass Reels v0.3
 
 Offline video library built on the real Glasmio 0.1.6 Liquid Glass modules (included as source modules).
 
@@ -31,3 +31,15 @@ Video editor (trim/rotate/crop/speed export).
 
 ## Not compiled
 This code was written without a compiler available. The first GitHub build may report errors; send them back and they get fixed.
+
+## v0.3: player upgrades
+- **Subtitles** (CC button in Reels / feed top-right and in the player's bottom row; also Settings > Reels): load SRT / ASS / SSA / VTT
+  from storage (remembered per video), auto-detect next to the video where Android lets the app see it, embedded tracks listed,
+  ON/OFF, size, colour, background opacity, Top / Center / Bottom. Files are converted to UTF-8 so Hindi, Arabic, CJK etc. display correctly.
+- **Brightness gesture**: swipe up/down on the left ~30% of the video; glass % capsule; window-level only, reset when you leave video screens.
+- **Background audio**: one shared ExoPlayer (`Playback.get`) + `PlaybackService` (MediaSessionService). Notification with title,
+  thumbnail, previous / play-pause / next (they follow the list you were swiping); lock-screen + Bluetooth controls; audio focus.
+  Leaving the video screens, swiping the app from recents or closing it stops everything.
+- **Picture-in-Picture**: PiP button, play/pause in the window, video aspect ratio, auto-enter on Home, full screen restored on expand,
+  pauses if the PiP window is dismissed.
+- New permissions: FOREGROUND_SERVICE, FOREGROUND_SERVICE_MEDIA_PLAYBACK, POST_NOTIFICATIONS (asked once), WAKE_LOCK.

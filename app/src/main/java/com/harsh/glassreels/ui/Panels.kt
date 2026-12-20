@@ -27,6 +27,7 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,7 +74,7 @@ private val OnVideoText = TextStyle(color = Color.White, shadow = Shadow(Color.B
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ReelsPage(queue: List<VideoItem>, pager: PagerState, pb: Playback, vm: AppViewModel, onSource: () -> Unit) {
+fun ReelsPage(queue: List<VideoItem>, pager: PagerState, pb: Playback, vm: AppViewModel, bri: BrightnessState, onSource: () -> Unit) {
     if (queue.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             EmptyState(
@@ -85,8 +86,18 @@ fun ReelsPage(queue: List<VideoItem>, pager: PagerState, pb: Playback, vm: AppVi
         return
     }
     val current = queue.getOrNull(pager.settledPage.coerceAtMost(queue.size - 1))
+    val appCtx = LocalContext.current.applicationContext
+    SideEffect { pb.queue = queue }          // lets notification Next / Previous follow this list
     LaunchedEffect(current?.id) {
-        current?.let { pb.play(it, vm.savedPosition(it.id), true); pb.applyMuted(vm.reelMuted); if (!vm.reelAutoplay) pb.pause() }
+        current?.let {
+            val sf = Subs.find(appCtx, it.uri.toString(), it.name)
+            pb.play(it, vm.savedPosition(it.id), true, sf); pb.applyMuted(vm.reelMuted); if (!vm.reelAutoplay) pb.pause()
+        }
+    }
+    // Next / Previous pressed in the notification: bring the pager to the video that is now playing.
+    LaunchedEffect(pb.currentId) {
+        val i = queue.indexOfFirst { it.id == pb.currentId }
+        if (i >= 0 && i != pager.settledPage) pager.scrollToPage(i)
     }
     DisposableEffect(current?.id) {
         val c = current
@@ -102,6 +113,10 @@ fun ReelsPage(queue: List<VideoItem>, pager: PagerState, pb: Playback, vm: AppVi
         ) {
             Thumb(v, Modifier.fillMaxSize(), px = 720, contentScale = ContentScale.Fit)
             if (page == pager.settledPage) PlayerSurfaceView(pb, Modifier.fillMaxSize())
+            if (page == pager.settledPage) {
+                SubtitleOverlay(pb, vm, 210.dp)
+                BrightnessZone(bri, Modifier.align(Alignment.CenterStart).padding(top = 40.dp))
+            }
             if (page == pager.settledPage && pb.currentId == v.id && !pb.isPlaying && pb.error == null) {
                 SfIcon("play.fill", "Paused", Modifier.align(Alignment.Center), tint = Color.White.copy(alpha = 0.85f), size = 64.dp)
             }
@@ -126,18 +141,24 @@ fun BoxScope.ReelsControls(
     showShuffle: Boolean = true,
     showSource: Boolean = true,
     onFullPlayer: ((VideoItem) -> Unit)? = null,
+    onSubs: () -> Unit = {},
+    onPip: () -> Unit = {},
 ) {
     val v = queue.getOrNull(pager.settledPage.coerceAtMost((queue.size - 1).coerceAtLeast(0))) ?: return
     val liked = v.id in vm.liked
     val saved = v.id in vm.saved
 
-    if (showShuffle) {
-    GlasmioIconButton(
-        onClick = vm::toggleReelShuffle,
-        modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp),
-        backdrop = backdrop,
-    ) { SfIcon("shuffle", if (vm.reelShuffle) "Shuffle on" else "Shuffle off", tint = if (vm.reelShuffle) GlasmioTheme.colors.accent else GlasmioTheme.colors.content) }
-
+    Row(
+        Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        GlasmioIconButton(onClick = onSubs, backdrop = backdrop) {
+            SfIcon(if (vm.subOn) "captions.bubble.fill" else "captions.bubble", "Subtitles")
+        }
+        if (PipHub.supported(LocalContext.current)) GlasmioIconButton(onClick = onPip, backdrop = backdrop) { SfIcon("pip.enter", "Picture in picture") }
+        if (showShuffle) GlasmioIconButton(onClick = vm::toggleReelShuffle, backdrop = backdrop) {
+            SfIcon("shuffle", if (vm.reelShuffle) "Shuffle on" else "Shuffle off", tint = if (vm.reelShuffle) GlasmioTheme.colors.accent else GlasmioTheme.colors.content)
+        }
     }
 
     Column(
@@ -180,7 +201,7 @@ fun BoxScope.ReelsControls(
 // =============================== PLAYER ===============================
 
 @Composable
-fun PlayerPage(pb: Playback, onToggleControls: () -> Unit) {
+fun PlayerPage(pb: Playback, vm: AppViewModel, bri: BrightnessState, controlsVisible: Boolean, onToggleControls: () -> Unit) {
     val view = LocalView.current
     val activity = LocalContext.current as Activity
     DisposableEffect(Unit) {
@@ -192,7 +213,6 @@ fun PlayerPage(pb: Playback, onToggleControls: () -> Unit) {
         onDispose {
             ctl.show(WindowInsetsCompat.Type.systemBars())
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            window.attributes = window.attributes.also { it.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
             activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
@@ -202,6 +222,8 @@ fun PlayerPage(pb: Playback, onToggleControls: () -> Unit) {
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onToggleControls),
     ) {
         PlayerSurfaceView(pb, Modifier.fillMaxSize())
+        SubtitleOverlay(pb, vm, if (controlsVisible) 210.dp else 48.dp)
+        BrightnessZone(bri, Modifier.align(Alignment.CenterStart).padding(top = 40.dp))
         pb.error?.let { Text(it, color = Color.White, modifier = Modifier.align(Alignment.Center).padding(32.dp)) }
     }
 }
@@ -224,6 +246,8 @@ fun BoxScope.PlayerControls(
     onRotate: () -> Unit,
     onTune: () -> Unit,
     onHide: () -> Unit,
+    onSubs: () -> Unit,
+    onPip: () -> Unit,
 ) {
     val colors = GlasmioTheme.colors
     AnimatedVisibility(visible, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
@@ -267,6 +291,10 @@ fun BoxScope.PlayerControls(
                         SfIcon(if (saved) "star.fill" else "star", "Save", tint = if (saved) Color(0xFFFFD60A) else colors.content)
                     }
                     GlasmioIconButton(onClick = onHide, backdrop = backdrop) { SfIcon("eye.slash", "Hide") }
+                    GlasmioIconButton(onClick = { onPoke(); onSubs() }, backdrop = backdrop) {
+                        SfIcon(if (vm.subOn) "captions.bubble.fill" else "captions.bubble", "Subtitles")
+                    }
+                    if (PipHub.supported(LocalContext.current)) GlasmioIconButton(onClick = { onPoke(); onPip() }, backdrop = backdrop) { SfIcon("pip.enter", "Picture in picture") }
                     GlasmioIconButton(onClick = { onPoke(); onTune() }, backdrop = backdrop) { SfIcon("slider.horizontal.3", "Speed, display and sound") }
                 }
             }
@@ -276,10 +304,9 @@ fun BoxScope.PlayerControls(
 
 /** Speed, fit/fill/crop, volume and brightness. */
 @Composable
-fun TuneSheet(visible: Boolean, pb: Playback, onDismiss: () -> Unit) {
+fun TuneSheet(visible: Boolean, pb: Playback, bri: BrightnessState, onDismiss: () -> Unit) {
     val colors = GlasmioTheme.colors
-    val activity = LocalContext.current as Activity
-    var brightness by remember { mutableStateOf(0.6f) }
+    val ctx = LocalContext.current
     GlasmioBottomSheet(visible = visible, onDismissRequest = onDismiss, fitContent = true, title = "Playback") {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("Playback", color = colors.content, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
@@ -300,10 +327,7 @@ fun TuneSheet(visible: Boolean, pb: Playback, onDismiss: () -> Unit) {
             Text("Volume", color = colors.secondaryContent, fontSize = 13.sp)
             GlasmioSlider(pb.volume, pb::applyVolume, Modifier.fillMaxWidth())
             Text("Brightness", color = colors.secondaryContent, fontSize = 13.sp)
-            GlasmioSlider(brightness, {
-                brightness = it
-                activity.window.attributes = activity.window.attributes.also { a -> a.screenBrightness = it.coerceIn(0.02f, 1f) }
-            }, Modifier.fillMaxWidth())
+            GlasmioSlider(if (bri.target >= 0f) bri.level else bri.current(ctx), { bri.target = it.coerceIn(0.01f, 1f) }, Modifier.fillMaxWidth())
         }
     }
 }

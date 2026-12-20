@@ -164,6 +164,9 @@ fun SettingsPage(
                     SwitchRow("Autoplay", "play.fill", vm.reelAutoplay, onChange = vm::updateReelAutoplay)
                     SwitchRow("Start muted", "speaker.slash.fill", vm.reelMuted, onChange = vm::updateReelMuted)
                     SwitchRow("Remember playback position", "clock", vm.rememberPos, onChange = vm::updateRememberPos)
+                    SwitchRow("Subtitles", "captions.bubble", vm.subOn, onChange = vm::updateSubOn)
+                    SwitchRow("Background audio", "headphones", vm.bgAudio, onChange = vm::updateBgAudio)
+                    SwitchRow("Auto picture-in-picture", "pip.enter", vm.autoPip, onChange = vm::updateAutoPip)
                     GlasmioListRow("Source folders", detail = if (vm.reelFolders.isEmpty()) "All videos" else "${vm.reelFolders.size} selected", systemName = "folder", onClick = onSourceFolders)
                 }
             }

@@ -55,6 +55,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var reelAutoplay by mutableStateOf(prefs.getBoolean("reelAutoplay", true)); private set
     var rememberPos by mutableStateOf(prefs.getBoolean("rememberPos", true)); private set
     var appLock by mutableStateOf(prefs.getBoolean("appLock", false)); private set
+    var subOn by mutableStateOf(prefs.getBoolean("subOn", true)); private set
+    var subSize by androidx.compose.runtime.mutableFloatStateOf(prefs.getFloat("subSize", 18f)); private set
+    var subColor by mutableIntStateOf(prefs.getInt("subColor", 0xFFFFFFFF.toInt())); private set
+    var subBg by androidx.compose.runtime.mutableFloatStateOf(prefs.getFloat("subBg", 0.5f)); private set
+    var subPos by mutableIntStateOf(prefs.getInt("subPos", 2)); private set          // 0 top, 1 center, 2 bottom
+    var bgAudio by mutableStateOf(prefs.getBoolean("bgAudio", true)); private set    // keep playing as audio in the background
+    var autoPip by mutableStateOf(prefs.getBoolean("autoPip", true)); private set    // float the video when leaving the app
     var autoLockSec by mutableIntStateOf(prefs.getInt("autoLockSec", 0)); private set
 
     private var pendingDelete: List<Long> = emptyList()
@@ -175,6 +182,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun updateReduceMotion(b: Boolean) { reduceMotion = b; prefs.edit().putBoolean("reduceMotion", b).apply() }
     fun updateReelAutoplay(b: Boolean) { reelAutoplay = b; prefs.edit().putBoolean("reelAutoplay", b).apply() }
     fun updateRememberPos(b: Boolean) { rememberPos = b; prefs.edit().putBoolean("rememberPos", b).apply() }
+    fun updateSubOn(b: Boolean) { subOn = b; prefs.edit().putBoolean("subOn", b).apply() }
+    fun updateSubSize(v: Float) { subSize = v; prefs.edit().putFloat("subSize", v).apply() }
+    fun updateSubColor(c: Int) { subColor = c; prefs.edit().putInt("subColor", c).apply() }
+    fun updateSubBg(v: Float) { subBg = v; prefs.edit().putFloat("subBg", v).apply() }
+    fun updateSubPos(p: Int) { subPos = p; prefs.edit().putInt("subPos", p).apply() }
+    fun updateBgAudio(b: Boolean) { bgAudio = b; prefs.edit().putBoolean("bgAudio", b).apply() }
+    fun updateAutoPip(b: Boolean) { autoPip = b; prefs.edit().putBoolean("autoPip", b).apply() }
     fun updateAppLock(b: Boolean) { appLock = b; prefs.edit().putBoolean("appLock", b).apply() }
     fun updateAutoLock(sec: Int) { autoLockSec = sec; prefs.edit().putInt("autoLockSec", sec).apply() }
     fun disableLock() { auth.disable(); updateAppLock(false) }
