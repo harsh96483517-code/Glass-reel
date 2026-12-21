@@ -57,7 +57,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var reelAutoplay by mutableStateOf(prefs.getBoolean("reelAutoplay", true)); private set
     var rememberPos by mutableStateOf(prefs.getBoolean("rememberPos", true)); private set
     var appLock by mutableStateOf(prefs.getBoolean("appLock", false)); private set
-    var reelFill by mutableStateOf(prefs.getBoolean("reelFill", false)); private set       // crop video to fill the whole screen
+    var reelFill by mutableStateOf(prefs.getBoolean("reelFill", true)); private set       // crop video to fill the whole screen
     var autoUpdate by mutableStateOf(prefs.getBoolean("autoUpdate", true)); private set
     var update by mutableStateOf<UpdateInfo?>(null); private set
     var updateDialog by mutableStateOf(false); private set
@@ -69,7 +69,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var subColor by mutableIntStateOf(prefs.getInt("subColor", 0xFFFFFFFF.toInt())); private set
     var subBg by androidx.compose.runtime.mutableFloatStateOf(prefs.getFloat("subBg", 0.5f)); private set
     var subPos by mutableIntStateOf(prefs.getInt("subPos", 2)); private set          // 0 top, 1 center, 2 bottom
-    var bgAudio by mutableStateOf(prefs.getBoolean("bgAudio", true)); private set    // keep playing as audio in the background
+    var bgAudio by mutableStateOf(prefs.getBoolean("bgAudio", false)); private set    // keep playing as audio in the background
     var autoPip by mutableStateOf(prefs.getBoolean("autoPip", true)); private set    // float the video when leaving the app
     var autoLockSec by mutableIntStateOf(prefs.getInt("autoLockSec", 0)); private set
 

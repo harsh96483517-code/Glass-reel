@@ -63,3 +63,11 @@ This code was written without a compiler available. The first GitHub build may r
 Top bar: back (feed only), title, speed (1x/2x), subtitles, picture-in-picture, volume. Right rail with labels: Like, Save (bookmark),
 Share, More (Info, Hide, Fit to screen, Shuffle, Folders). Bottom-left: logo avatar + folder + file name. Bottom glass bar: play/pause,
 seek slider (seeks when you let go, so dragging is smooth), time 00:00 / 00:57, full screen.
+
+## v0.4.3
+- Reels tab is a clean full-screen player: no dock, a back button (goes to Home, one step) and the video fills the phone screen
+  (portrait videos cover the whole 20:9 display, landscape videos stay whole). Top icons and the bottom control bar sit on the video.
+- The button beside the seek slider is now "Fit to screen" (not rotate). Rotate to landscape is in More.
+- Reel / player controls and the dock on video screens use the dark glass look (white icons).
+- Background audio is OFF by default (Settings > Reels > Background audio to enable); minimizing pauses the video.
+- Back is always one step: Reels / Liked / Saved / Folders -> Home.

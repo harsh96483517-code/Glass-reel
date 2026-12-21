@@ -107,6 +107,13 @@ private enum class AuthFlow { None, Setup, Unlock }
 
 private data class PageKey(val tab: Tab, val folder: String?, val collection: Long?)
 
+/** Reel / player controls always use the dark glass look (white icons on the dark video), like the reference design. */
+@Composable
+private fun GlassTheme(dark: Boolean, vm: AppViewModel, content: @Composable () -> Unit) {
+    val scheme = remember(dark, vm.accent) { glasmioColorScheme(dark).copy(primary = AccentColors[vm.accent.coerceIn(0, AccentColors.lastIndex)]) }
+    GlasmioTheme(isDark = dark, colorScheme = scheme, appearance = GlassAppearance(glassDiffusion = vm.glassIntensity), content = content)
+}
+
 @Composable
 fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (List<Long>) -> Unit) {
     val context = LocalContext.current
@@ -257,9 +264,10 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
                 w.attributes = w.attributes.also { it.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT }
             }
         }
-        // "Fit to screen": crop the video so it covers the whole display (no black bars).
+        // "Fit to screen": portrait videos cover the whole display (A16 5G 20:9), landscape videos stay whole.
         LaunchedEffect(vm.reelFill, playerOpen) {
-            if (!playerOpen) pb.resize = if (vm.reelFill) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+            pb.smartFill = vm.reelFill && !playerOpen
+            if (!playerOpen) pb.resize = AspectRatioFrameLayout.RESIZE_MODE_FIT
         }
 
         // ---- app updates (GitHub Releases)
@@ -297,6 +305,8 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
         var collectionIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
         LaunchedEffect(collectionId, vm.collections) { collectionIds = collectionId?.let { vm.collectionItems(it) } ?: emptySet() }
 
+        // Back is always one step: Reels / Liked / Saved / Folders -> Home (leaving Reels also stops the video).
+        BackHandler(enabled = tab != Tab.Home && !selecting && !playerOpen && !feedOpen && !vault && !settings && folderKey == null && collectionId == null) { tab = Tab.Home }
         BackHandler(enabled = !selecting && !playerOpen && (folderKey != null || collectionId != null)) { folderKey = null; collectionId = null }
         BackHandler(enabled = !selecting && !playerOpen && vault) { vault = false }
         BackHandler(enabled = !selecting && !playerOpen && settings) { settings = false }
@@ -428,6 +438,7 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
                 }
 
                 if (!playerOpen && feedOpen) {
+GlassTheme(true, vm) {
                     ReelsControls(
                         feedQueue, feedPager, pb, vm, backdrop, navInset + 8.dp,
                         onInfo = { info = it }, onSource = {},
@@ -438,18 +449,23 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
                         onSubs = { subSheet = true },
                         onPip = { PipHub.enter(activity, pb.isPlaying, pb.videoW, pb.videoH) },
                     )
+}
                 }
                 if (!playerOpen && !feedOpen) {
                     if (tab == Tab.Reels && !vault) {
+GlassTheme(true, vm) {
                         ReelsControls(
-                            reelQueue, reelsPager, pb, vm, backdrop, dockHeight,
+                            reelQueue, reelsPager, pb, vm, backdrop, navInset + 14.dp,
+                            onBack = { tab = Tab.Home },
                             onInfo = { info = it }, onSource = { sourceSheet = true },
                             onHide = { v -> hideWithAuth(listOf(v.id)) },
                             fullScreen = reelFull, onFullScreen = { reelFull = !reelFull },
                             onSubs = { subSheet = true },
                             onPip = { PipHub.enter(activity, pb.isPlaying, pb.videoW, pb.videoH) },
                         )
+}
                     }
+                    if (tab != Tab.Reels) {
                     AnimatedVisibility(
                         visible = selecting,
                         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = dockHeight + 10.dp).padding(horizontal = 20.dp),
@@ -478,6 +494,7 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
                     }
 
                     // Dock = capsule (Home, Folders, Liked, Saved) + two round glass buttons: Reels, then Search.
+GlassTheme(dark || videoScreen, vm) {
                     Row(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                             .padding(horizontal = 12.dp).padding(bottom = 8.dp).padding(bottom = navInset),
@@ -522,7 +539,10 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
                             contentDescription = "Search", backdrop = backdrop,
                         )
                     }
+}
+                    }
                 } else if (playing != null) {
+GlassTheme(true, vm) {
                     PlayerControls(
                         visible = controlsVisible, pb = pb, vm = vm, video = playing,
                         hasPrev = playerIdx > 0, hasNext = playerIdx in 0 until plist.lastIndex, backdrop = backdrop,
@@ -544,8 +564,10 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
                             hideWithAuth(listOf(playing.id)) { if (next != null) playerId = next.id }
                         },
                     )
+}
                 }
 
+GlassTheme(dark || videoScreen, vm) {
                 SearchSheet(searchOpen, vm, visible, onDismiss = { searchOpen = false }, onOpen = openFromList)
                 CollectionSheet(
                     visible = collectionSheet, vm = vm, onDismiss = { collectionSheet = false },
@@ -567,6 +589,7 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
                     },
                     onDismiss = { subSheet = false; subMsg = null },
                 )
+}
 
                 GlasmioBottomSheet(visible = moreSheet, onDismissRequest = { moreSheet = false }, fitContent = true, title = "More") {
                     Box(Modifier.fillMaxWidth().padding(16.dp)) {

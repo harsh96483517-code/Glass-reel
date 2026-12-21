@@ -38,6 +38,11 @@ import androidx.compose.ui.res.painterResource
 import io.github.neoruaa.glasmio.ui.GlasmioMenu
 import io.github.neoruaa.glasmio.ui.GlasmioMenuItem
 import io.github.neoruaa.glasmio.ui.GlasmioBottomToolbar
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.DisposableEffect
@@ -124,7 +129,7 @@ fun ReelsPage(queue: List<VideoItem>, pager: PagerState, pb: Playback, vm: AppVi
             Modifier.fillMaxSize().background(Color.Black)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { pb.toggle() },
         ) {
-            Thumb(v, Modifier.fillMaxSize(), px = 720, contentScale = if (vm.reelFill) ContentScale.Crop else ContentScale.Fit, background = Color.Black)
+            Thumb(v, Modifier.fillMaxSize(), px = 720, contentScale = if (vm.reelFill && v.height >= v.width) ContentScale.Crop else ContentScale.Fit, background = Color.Black)
             if (page == pager.settledPage) PlayerSurfaceView(pb, Modifier.fillMaxSize())
             if (page == pager.settledPage) {
                 SubtitleOverlay(pb, vm, 210.dp)
@@ -201,7 +206,9 @@ fun BoxScope.ReelsControls(
 
     // ---- top bar
     Row(
-        Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp),
+        Modifier.align(Alignment.TopCenter).fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -250,7 +257,7 @@ fun BoxScope.ReelsControls(
         ) { bd, close ->
             GlasmioMenuItem("Video information", { close(); onInfo(v) }, systemName = "info.circle", backdrop = bd)
             GlasmioMenuItem("Hide video", { close(); onHide(v) }, systemName = "eye.slash", backdrop = bd)
-            GlasmioMenuItem(if (vm.reelFill) "Show whole video" else "Fit to screen", { close(); vm.updateReelFill(!vm.reelFill) }, systemName = "iphone", backdrop = bd)
+            GlasmioMenuItem(if (fullScreen) "Back to portrait" else "Rotate to landscape", { close(); onFullScreen() }, systemName = "rotate.right", backdrop = bd)
             if (showShuffle) GlasmioMenuItem(if (vm.reelShuffle) "Shuffle: on" else "Shuffle: off", { close(); vm.toggleReelShuffle() }, systemName = "shuffle", backdrop = bd)
             if (showSource) GlasmioMenuItem("Choose folders", { close(); onSource() }, systemName = "folder", backdrop = bd)
         }
@@ -280,10 +287,11 @@ fun BoxScope.ReelsControls(
             SfIcon(if (pb.isPlaying) "pause.fill" else "play.fill", if (pb.isPlaying) "Pause" else "Play", size = 22.dp)
         }
         ReelProgress(pb, v.durationMs, backdrop)
-        Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onFullScreen), contentAlignment = Alignment.Center) {
+        // Fit to screen: crops portrait videos to cover the whole phone display (no black bars). Not a rotation.
+        Box(Modifier.size(44.dp).clip(CircleShape).clickable { vm.updateReelFill(!vm.reelFill) }, contentAlignment = Alignment.Center) {
             SfIcon(
-                if (fullScreen) "arrow.down.right.and.arrow.up.left" else "arrow.up.left.and.arrow.down.right",
-                if (fullScreen) "Exit full screen" else "Full screen", size = 22.dp,
+                if (vm.reelFill) "arrow.down.right.and.arrow.up.left" else "arrow.up.left.and.arrow.down.right",
+                if (vm.reelFill) "Show whole video" else "Fit to screen", size = 22.dp,
             )
         }
     }

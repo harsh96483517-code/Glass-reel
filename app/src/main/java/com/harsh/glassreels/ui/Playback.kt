@@ -67,6 +67,8 @@ class Playback private constructor(private val app: Context) {
     var volume by mutableFloatStateOf(1f); private set
     var speed by mutableFloatStateOf(1f); private set
     var resize by mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT)
+    /** Reels / feed "fit to screen": portrait videos are cropped to cover the whole display, landscape videos stay whole. */
+    var smartFill by mutableStateOf(false)
     var error by mutableStateOf<String?>(null); private set
 
     // subtitles
@@ -208,7 +210,14 @@ fun PlayerSurfaceView(pb: Playback, modifier: Modifier = Modifier) {
                 it.subtitleView?.visibility = View.GONE      // subtitles are drawn by SubtitleOverlay (any script, full styling)
             }
         },
-        update = { it.resizeMode = if (PipHub.inPip) AspectRatioFrameLayout.RESIZE_MODE_FIT else pb.resize },
+        update = {
+            val portrait = pb.videoH >= pb.videoW      // unknown size (0x0) counts as portrait
+            it.resizeMode = when {
+                PipHub.inPip -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                pb.smartFill -> if (portrait) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+                else -> pb.resize
+            }
+        },
         onRelease = { it.player = null },
         modifier = modifier,
     )
