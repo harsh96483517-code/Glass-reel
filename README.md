@@ -58,3 +58,8 @@ This code was written without a compiler available. The first GitHub build may r
   The default passwords are in `app/build.gradle.kts`; to keep the key private, make the repo private or move the keystore into
   GitHub Secrets (`KEYSTORE_PASSWORD`, `KEY_PASSWORD` are already read from the environment).
 - First install of a release over an older *debug* build needs one uninstall (different signature).
+
+## v0.4.2: reel layout like the ReelVault reference
+Top bar: back (feed only), title, speed (1x/2x), subtitles, picture-in-picture, volume. Right rail with labels: Like, Save (bookmark),
+Share, More (Info, Hide, Fit to screen, Shuffle, Folders). Bottom-left: logo avatar + folder + file name. Bottom glass bar: play/pause,
+seek slider (seeks when you let go, so dragging is smooth), time 00:00 / 00:57, full screen.

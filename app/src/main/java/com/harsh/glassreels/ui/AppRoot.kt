@@ -434,14 +434,10 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
                         onHide = { v -> hideWithAuth(listOf(v.id)) },
                         showShuffle = false, showSource = false,
                         fullScreen = reelFull, onFullScreen = { reelFull = !reelFull },
+                        onBack = { closeFeed() },
                         onSubs = { subSheet = true },
                         onPip = { PipHub.enter(activity, pb.isPlaying, pb.videoW, pb.videoH) },
                     )
-                    GlasmioIconButton(
-                        onClick = { closeFeed() },
-                        modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(12.dp),
-                        backdrop = backdrop,
-                    ) { SfIcon("chevron.left", "Back") }
                 }
                 if (!playerOpen && !feedOpen) {
                     if (tab == Tab.Reels && !vault) {
