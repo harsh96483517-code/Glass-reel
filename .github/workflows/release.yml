@@ -7,13 +7,20 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
     env:
       VERSION_CODE: ${{ github.run_number }}
       VERSION_NAME: 0.4.${{ github.run_number }}
+      # Signing secrets (Settings > Secrets > Actions). If absent, the historic default in app/build.gradle.kts is used.
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -21,14 +28,24 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           cmdline-tools-version: 15859902
-          packages: platform-tools
+          packages: ''                       # platform-tools is not needed to build
           log-accepted-android-sdk-licenses: false
       - uses: gradle/actions/setup-gradle@v4
+      # Needed: the compile SDK, and NDK + CMake for glasmio-glass's native liquid-menu library (libglasmio_liquid_menu_sdf.so).
       - run: sdkmanager 'platforms;android-37.1' 'ndk;27.1.12297006' 'cmake;3.22.1'
-      - name: Build signed release APK
+
+      # 1) Measurement only: the same app built the OLD way (no R8, all ABIs, full SF symbol catalog).
+      - name: Baseline (unoptimized) release APK, for the size comparison
+        continue-on-error: true
         run: |
           chmod +x gradlew
-          # Retry: a dependency download can fail with HTTP 429 / timeouts even though the code is fine.
+          ./gradlew :app:assembleRelease -PbaselineBuild=true -Pglasmio.sfcompose.sourceRoots= \
+            -PversionCode=$VERSION_CODE -PversionName=$VERSION_NAME --console=plain
+          cp app/build/outputs/apk/release/app-release.apk baseline.apk
+
+      # 2) The real build. Retry: a dependency download can fail (HTTP 429 / timeouts) although the code is fine.
+      - name: Optimized signed release APK
+        run: |
           for attempt in 1 2 3; do
             ./gradlew :app:assembleRelease -PversionCode=$VERSION_CODE -PversionName=$VERSION_NAME --console=plain \
               -Dorg.gradle.internal.repository.max.retries=6 -Dorg.gradle.internal.repository.initial.backoff=3000 \
@@ -37,11 +54,26 @@ jobs:
             echo "Build attempt $attempt failed, retrying in 45s..."; sleep 45
           done
           cp app/build/outputs/apk/release/app-release.apk GlassReels-v$VERSION_NAME.apk
+
+      - name: Size report (measured)
+        run: |
+          if [ -f baseline.apk ]; then
+            python3 scripts/apk_size_report.py GlassReels-v$VERSION_NAME.apk --baseline baseline.apk > APK_SIZE_REPORT_MEASURED.md
+          else
+            python3 scripts/apk_size_report.py GlassReels-v$VERSION_NAME.apk > APK_SIZE_REPORT_MEASURED.md
+          fi
+          cat APK_SIZE_REPORT_MEASURED.md >> "$GITHUB_STEP_SUMMARY"
+          cat APK_SIZE_REPORT_MEASURED.md
+
       - uses: actions/upload-artifact@v4
         with:
           name: GlassReels-v${{ env.VERSION_NAME }}
-          path: GlassReels-v${{ env.VERSION_NAME }}.apk
-      # A GitHub Release (what the in-app updater looks at) is published from the default branch only.
+          path: |
+            GlassReels-v${{ env.VERSION_NAME }}.apk
+            APK_SIZE_REPORT_MEASURED.md
+
+      # A GitHub Release (what the in-app updater reads) is published from the default branch only.
+      # Exactly ONE .apk is attached: the updater downloads the first .apk asset of the latest release.
       - name: Publish GitHub Release
         if: github.ref_name == github.event.repository.default_branch
         env:
