@@ -45,9 +45,10 @@ android {
     signingConfigs {
         create("release") {
             storeFile = file("release.jks")
-            storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "glassreels-release"
+            // GitHub Actions sets an unset secret to an EMPTY string, so blank counts as "not provided".
+            storePassword = System.getenv("KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() } ?: "glassreels-release"
             keyAlias = "glassreels"
-            keyPassword = System.getenv("KEY_PASSWORD") ?: "glassreels-release"
+            keyPassword = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: "glassreels-release"
         }
     }
     buildTypes {
