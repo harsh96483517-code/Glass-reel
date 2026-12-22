@@ -213,9 +213,25 @@ fun BoxScope.ReelsControls(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (onBack != null) GlasmioIconButton(onClick = onBack, backdrop = backdrop, size = 48.dp) { SfIcon("chevron.left", "Back") }
-        Text(
+        if (showSource) {
+            // Reels tab: this chip shows which folders feed Reels; tap it to choose them (only those folders' videos play).
+            val label = when (vm.reelFolders.size) {
+                0 -> "All videos"
+                1 -> queue.firstOrNull()?.folderName ?: "1 folder"
+                else -> "${vm.reelFolders.size} folders"
+            }
+            Box(Modifier.weight(1f)) {
+                GlasmioButton(onClick = onSource) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SfIcon("folder", "Choose Reels folders", size = 18.dp)
+                        Spacer(Modifier.width(6.dp))
+                        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        } else Text(
             "Glass Reels", style = OnVideoText, fontSize = 20.sp, fontWeight = FontWeight.Bold,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = if (onBack == null) 6.dp else 2.dp),
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 2.dp),
         )
         GlasmioButton(onClick = { pb.applySpeed(if (pb.speed == 1f) 2f else 1f) }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -464,6 +480,10 @@ fun ReelSourceSheet(visible: Boolean, vm: AppViewModel, videos: List<VideoItem>,
     GlasmioBottomSheet(visible = visible, onDismissRequest = onDismiss, title = "Reels source") {
         androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().weight(1f).padding(16.dp)) {
             item {
+                Text(
+                    "Reels plays only the videos from the folders you tick. Tick none to play everything.",
+                    color = GlasmioTheme.colors.secondaryContent, fontSize = 13.sp, modifier = Modifier.padding(bottom = 12.dp),
+                )
                 GlasmioGroupedList {
                     GlasmioListRow(
                         "Shuffle", systemName = "shuffle", showTopSeparator = false,

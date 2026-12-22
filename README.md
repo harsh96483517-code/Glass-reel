@@ -71,3 +71,7 @@ seek slider (seeks when you let go, so dragging is smooth), time 00:00 / 00:57, 
 - Reel / player controls and the dock on video screens use the dark glass look (white icons).
 - Background audio is OFF by default (Settings > Reels > Background audio to enable); minimizing pauses the video.
 - Back is always one step: Reels / Liked / Saved / Folders -> Home.
+
+## v0.4.4
+- Opening a video from a folder / collection / Liked / Saved now swipes only through THAT list (before, it swiped through every video).
+- Reels tab: the title is a folder chip (All videos / folder name / N folders). Tap to choose the folders; only their videos play.

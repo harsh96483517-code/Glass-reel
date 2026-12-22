@@ -319,7 +319,8 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
             playerList = list.ifEmpty { listOf(v) }
             playerId = v.id
         }
-        val openFromList: (VideoItem) -> Unit = { v -> feedStartId = v.id; feedList = visible.sortedByMode(vm.sort) }
+        // Each page swipes through ITS OWN videos (a folder opens only that folder, Liked only liked, ...), in the grid's order.
+        val feedFrom: (List<VideoItem>) -> (VideoItem) -> Unit = { list -> { v -> feedStartId = v.id; feedList = list.sortedByMode(vm.sort) } }
         val openFromVault: (VideoItem) -> Unit = { v -> openVideo(v, hiddenVideos) }
         val openSettings = {
             context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
@@ -385,7 +386,7 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
                             when (page.tab) {
                                 Tab.Home -> VideoGridPage(
                                     "Videos", visible, vm, contentBottom, "film", "No videos found",
-                                    "Videos stored on this phone appear here automatically.", openFromList,
+                                    "Videos stored on this phone appear here automatically.", feedFrom(visible),
                                     onVault = ::openVault,
                                     onSettings = { settings = true },
                                     banner = if (vm.perm == Perm.Partial) ({
@@ -400,23 +401,23 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
                                         vm.collections.firstOrNull { it.id == page.collection }?.name ?: "Collection",
                                         visible.filter { it.id in collectionIds }, vm, contentBottom, "rectangle.stack",
                                         "Empty collection", "Select videos anywhere and choose Collection to add them here.",
-                                        openFromList, onBack = { collectionId = null },
+                                        feedFrom(visible.filter { it.id in collectionIds }), onBack = { collectionId = null },
                                     )
                                     page.folder != null -> VideoGridPage(
                                         visible.firstOrNull { it.folderKey == page.folder }?.folderName ?: "Folder",
                                         visible.filter { it.folderKey == page.folder }, vm, contentBottom, "folder",
                                         "Folder is empty", "No visible videos in this folder.",
-                                        openFromList, onBack = { folderKey = null },
+                                        feedFrom(visible.filter { it.folderKey == page.folder }), onBack = { folderKey = null },
                                     )
                                     else -> FoldersPage(vm, visible, contentBottom, onOpenFolder = { folderKey = it }, onOpenCollection = { collectionId = it.id })
                                 }
                                 Tab.Liked -> VideoGridPage(
                                     "Liked", visible.filter { it.id in vm.liked }, vm, contentBottom, "heart",
-                                    "No liked videos", "Long-press videos and tap Like to collect them here.", openFromList,
+                                    "No liked videos", "Long-press videos and tap Like to collect them here.", feedFrom(visible.filter { it.id in vm.liked }),
                                 )
                                 Tab.Saved -> VideoGridPage(
                                     "Saved", visible.filter { it.id in vm.saved }, vm, contentBottom, "star",
-                                    "No saved videos", "Saved videos are kept separately from Liked. Nothing is duplicated.", openFromList,
+                                    "No saved videos", "Saved videos are kept separately from Liked. Nothing is duplicated.", feedFrom(visible.filter { it.id in vm.saved }),
                                 )
                                 else -> Unit
                             }
@@ -568,7 +569,7 @@ GlassTheme(true, vm) {
                 }
 
 GlassTheme(dark || videoScreen, vm) {
-                SearchSheet(searchOpen, vm, visible, onDismiss = { searchOpen = false }, onOpen = openFromList)
+                SearchSheet(searchOpen, vm, visible, onDismiss = { searchOpen = false }, onOpen = feedFrom(visible))
                 CollectionSheet(
                     visible = collectionSheet, vm = vm, onDismiss = { collectionSheet = false },
                     onPicked = { id -> vm.addToCollection(id, vm.selection); collectionSheet = false; vm.clearSelection() },
