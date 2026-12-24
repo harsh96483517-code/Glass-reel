@@ -12,7 +12,7 @@ import android.database.sqlite.SQLiteOpenHelper
  */
 class FlagStore(context: Context) : SQLiteOpenHelper(context, "glassreels.db", null, 2) {
     /** Write-ahead logging: reads (UI) never wait for a write (like / save / hide). */
-    override fun onConfigure(db: SQLiteDatabase) { db.setWriteAheadLoggingEnabled(true) }
+    override fun onConfigure(db: SQLiteDatabase) { db.enableWriteAheadLogging() }
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE flags(video_id INTEGER NOT NULL, kind TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY(video_id, kind))")
