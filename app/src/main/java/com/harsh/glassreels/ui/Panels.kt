@@ -104,12 +104,10 @@ fun ReelsPage(queue: List<VideoItem>, pager: PagerState, pb: Playback, vm: AppVi
         return
     }
     val current = queue.getOrNull(pager.settledPage.coerceAtMost(queue.size - 1))
-    val appCtx = LocalContext.current.applicationContext
-    SideEffect { pb.queue = queue }          // lets notification Next / Previous follow this list
+    // The previous / next video stay prepared inside the player (see Playback.playInQueue): swipes start instantly.
     LaunchedEffect(current?.id) {
         current?.let {
-            val sf = Subs.find(appCtx, it.uri.toString(), it.name)
-            pb.play(it, vm.savedPosition(it.id), true, sf); pb.applyMuted(vm.reelMuted); if (!vm.reelAutoplay) pb.pause()
+            pb.playInQueue(queue, it, vm.savedPosition(it.id), true); pb.applyMuted(vm.reelMuted); if (!vm.reelAutoplay) pb.pause()
         }
     }
     // Next / Previous pressed in the notification: bring the pager to the video that is now playing.
@@ -121,7 +119,7 @@ fun ReelsPage(queue: List<VideoItem>, pager: PagerState, pb: Playback, vm: AppVi
         val c = current
         onDispose { c?.let { vm.savePosition(it.id, pb.positionMs, it.durationMs) } }
     }
-    LaunchedEffect(Unit) { while (true) { pb.tick(); delay(250) } }
+    ProgressTicker(pb)
 
     VerticalPager(state = pager, modifier = Modifier.fillMaxSize(), key = { queue.getOrNull(it)?.id ?: it }) { page ->
         val v = queue.getOrNull(page) ?: return@VerticalPager
@@ -331,7 +329,7 @@ fun PlayerPage(pb: Playback, vm: AppViewModel, bri: BrightnessState, controlsVis
             activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
-    LaunchedEffect(Unit) { while (true) { pb.tick(); delay(250) } }
+    ProgressTicker(pb)
     Box(
         Modifier.fillMaxSize().background(Color.Black)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onToggleControls),

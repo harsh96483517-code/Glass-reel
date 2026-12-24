@@ -45,6 +45,10 @@ import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.ui.GlasmioBottomToolbar
 import io.github.neoruaa.glasmio.glass.render.Backdrop
 
+/** Allocated once; they used to be rebuilt for every grid cell on every recomposition. */
+private val CellShape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
+private val CellScrim = Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f)))
+
 @Composable
 fun Thumb(video: VideoItem, modifier: Modifier = Modifier, px: Int = 360, contentScale: ContentScale = ContentScale.Crop, background: Color? = null) {
     val bmp = rememberThumb(video, px)
@@ -72,17 +76,16 @@ fun VideoCell(
     modifier: Modifier = Modifier,
 ) {
     val colors = GlasmioTheme.colors
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
     Box(
         modifier
             .aspectRatio(0.8f)
-            .clip(shape)
+            .clip(CellShape)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         Thumb(video, Modifier.fillMaxSize())
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f))))
+                .background(CellScrim)
                 .padding(start = 10.dp, end = 10.dp, top = 28.dp, bottom = 8.dp),
         ) {
             Column {

@@ -55,6 +55,10 @@ jobs:
           done
           cp app/build/outputs/apk/release/app-release.apk GlassReels-v$VERSION_NAME.apk
 
+      - name: Unit tests (non-blocking, result is in the log)
+        continue-on-error: true
+        run: ./gradlew :app:testDebugUnitTest --console=plain
+
       - name: Size report (measured)
         run: |
           if [ -f baseline.apk ]; then

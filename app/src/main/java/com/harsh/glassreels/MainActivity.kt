@@ -64,6 +64,12 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    /** Low-memory signal from Android: drop cached thumbnails instead of being killed (matters on 2-3 GB phones). */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        com.harsh.glassreels.data.ThumbLoader.trim(level)
+    }
+
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         PipHub.inPip = isInPictureInPictureMode

@@ -10,15 +10,40 @@ import android.database.sqlite.SQLiteOpenHelper
  * Plain SQLite on purpose: no annotation processor, so the build stays simple.
  * Only video ids are stored; original files are never copied or moved.
  */
-class FlagStore(context: Context) : SQLiteOpenHelper(context, "glassreels.db", null, 1) {
+class FlagStore(context: Context) : SQLiteOpenHelper(context, "glassreels.db", null, 2) {
+    /** Write-ahead logging: reads (UI) never wait for a write (like / save / hide). */
+    override fun onConfigure(db: SQLiteDatabase) { db.setWriteAheadLoggingEnabled(true) }
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE flags(video_id INTEGER NOT NULL, kind TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY(video_id, kind))")
         db.execSQL("CREATE TABLE history(q TEXT PRIMARY KEY, ts INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE collections(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)")
         db.execSQL("CREATE TABLE collection_items(cid INTEGER NOT NULL, video_id INTEGER NOT NULL, PRIMARY KEY(cid, video_id))")
+        createIndexes(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    // The primary keys start with video_id / cid, so "WHERE kind = ?" and "WHERE video_id = ?" (collection_items) scanned the table.
+    private fun createIndexes(db: SQLiteDatabase) {
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_flags_kind ON flags(kind)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_collection_items_video ON collection_items(video_id)")
+    }
+
+    /** v1 -> v2 only adds indexes; no user data is touched. */
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) createIndexes(db)
+    }
+
+    /** likes, saves and hidden in ONE query (was three). */
+    fun loadAll(): Map<Flag, Set<Long>> {
+        val out = Flag.entries.associateWith { HashSet<Long>() }
+        readableDatabase.rawQuery("SELECT video_id, kind FROM flags", null).use {
+            while (it.moveToNext()) {
+                val f = Flag.entries.firstOrNull { f -> f.db == it.getString(1) } ?: continue
+                out.getValue(f).add(it.getLong(0))
+            }
+        }
+        return out
+    }
 
     fun load(flag: Flag): Set<Long> {
         val out = HashSet<Long>()

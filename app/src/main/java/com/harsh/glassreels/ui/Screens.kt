@@ -27,6 +27,11 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -305,14 +310,28 @@ fun SearchSheet(
 ) {
     val colors = GlasmioTheme.colors
     var query by remember(visible) { mutableStateOf("") }
-    val results = remember(query, videos) {
-        val q = query.trim().lowercase()
-        if (q.isEmpty()) emptyList() else videos.filter {
-            it.name.lowercase().contains(q) || it.folderName.lowercase().contains(q) ||
-                it.mime.lowercase().contains(q) || "${it.width}x${it.height}".contains(q) ||
-                (it.height >= 2160 && "4k".contains(q)) || (it.height in 1080..2159 && "1080p".startsWith(q))
+    // Search text is lower-cased ONCE per library change (not once per video per key press), and the filtering runs on a
+    // background thread after a short pause, so typing stays smooth with thousands of videos.
+    val index by produceState(emptyList<Pair<VideoItem, String>>(), videos, visible) {
+        value = if (!visible) emptyList() else withContext(Dispatchers.Default) {
+            videos.map { v ->
+                v to buildString {
+                    append(v.name.lowercase()); append('\u0000'); append(v.folderName.lowercase()); append('\u0000')
+                    append(v.mime.lowercase()); append('\u0000'); append(v.width).append('x').append(v.height)
+                    if (v.height >= 2160) append(" 4k")
+                    if (v.height in 1080..2159) append(" 1080p")
+                }
+            }
         }
     }
+    var results by remember { mutableStateOf(emptyList<VideoItem>()) }
+    LaunchedEffect(query, index) {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) { results = emptyList(); return@LaunchedEffect }
+        delay(90)                                           // restarts on every key press
+        results = withContext(Dispatchers.Default) { index.filter { it.second.contains(q) }.map { it.first } }
+    }
+
     GlasmioBottomSheet(visible = visible, onDismissRequest = onDismiss, title = "Search videos") {
         Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp).padding(top = 12.dp)) {
             GlasmioTextField(

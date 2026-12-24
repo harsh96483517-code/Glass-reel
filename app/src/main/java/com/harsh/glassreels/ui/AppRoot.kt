@@ -111,7 +111,8 @@ private data class PageKey(val tab: Tab, val folder: String?, val collection: Lo
 @Composable
 private fun GlassTheme(dark: Boolean, vm: AppViewModel, content: @Composable () -> Unit) {
     val scheme = remember(dark, vm.accent) { glasmioColorScheme(dark).copy(primary = AccentColors[vm.accent.coerceIn(0, AccentColors.lastIndex)]) }
-    GlasmioTheme(isDark = dark, colorScheme = scheme, appearance = GlassAppearance(glassDiffusion = vm.glassIntensity), content = content)
+    val appearance = remember(vm.glassIntensity) { GlassAppearance(glassDiffusion = vm.glassIntensity) }
+    GlasmioTheme(isDark = dark, colorScheme = scheme, appearance = appearance, content = content)
 }
 
 @Composable
@@ -120,7 +121,8 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
     val dark = when (vm.themeMode) { 1 -> false; 2 -> true; else -> isSystemInDarkTheme() }
 
     val scheme = remember(dark, vm.accent) { glasmioColorScheme(dark).copy(primary = AccentColors[vm.accent.coerceIn(0, AccentColors.lastIndex)]) }
-    GlasmioTheme(isDark = dark, colorScheme = scheme, appearance = GlassAppearance(glassDiffusion = vm.glassIntensity)) {
+    val appearance = remember(vm.glassIntensity) { GlassAppearance(glassDiffusion = vm.glassIntensity) }
+    GlasmioTheme(isDark = dark, colorScheme = scheme, appearance = appearance) {
         val colors = GlasmioTheme.colors
         var tab by rememberSaveable { mutableStateOf(Tab.Home) }
         var folderKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -215,8 +217,7 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
         SideEffect { if (playerOpen) pb.queue = plist }
         LaunchedEffect(playing?.id) {
             playing?.let {
-                val sf = Subs.find(context, it.uri.toString(), it.name)
-                pb.play(it, vm.savedPosition(it.id), false, sf); pb.applyMuted(false); controlsVisible = true
+                pb.play(it, vm.savedPosition(it.id), false); pb.applyMuted(false); controlsVisible = true   // subtitle is attached right after start
             }
         }
         // Next / Previous pressed in the notification while the full player is open
@@ -397,28 +398,41 @@ fun AppRoot(vm: AppViewModel, requestPermission: () -> Unit, requestDelete: (Lis
                                     }) else null,
                                 )
                                 Tab.Folders -> when {
-                                    page.collection != null -> VideoGridPage(
-                                        vm.collections.firstOrNull { it.id == page.collection }?.name ?: "Collection",
-                                        visible.filter { it.id in collectionIds }, vm, contentBottom, "rectangle.stack",
-                                        "Empty collection", "Select videos anywhere and choose Collection to add them here.",
-                                        feedFrom(visible.filter { it.id in collectionIds }), onBack = { collectionId = null },
-                                    )
-                                    page.folder != null -> VideoGridPage(
-                                        visible.firstOrNull { it.folderKey == page.folder }?.folderName ?: "Folder",
-                                        visible.filter { it.folderKey == page.folder }, vm, contentBottom, "folder",
-                                        "Folder is empty", "No visible videos in this folder.",
-                                        feedFrom(visible.filter { it.folderKey == page.folder }), onBack = { folderKey = null },
-                                    )
+                                    page.collection != null -> {
+                                        // Lists are built once per change (not on every recomposition of the whole screen).
+                                        val list = remember(visible, collectionIds) { visible.filter { it.id in collectionIds } }
+                                        VideoGridPage(
+                                            vm.collections.firstOrNull { it.id == page.collection }?.name ?: "Collection",
+                                            list, vm, contentBottom, "rectangle.stack",
+                                            "Empty collection", "Select videos anywhere and choose Collection to add them here.",
+                                            feedFrom(list), onBack = { collectionId = null },
+                                        )
+                                    }
+                                    page.folder != null -> {
+                                        val list = remember(visible, page.folder) { visible.filter { it.folderKey == page.folder } }
+                                        VideoGridPage(
+                                            list.firstOrNull()?.folderName ?: "Folder",
+                                            list, vm, contentBottom, "folder",
+                                            "Folder is empty", "No visible videos in this folder.",
+                                            feedFrom(list), onBack = { folderKey = null },
+                                        )
+                                    }
                                     else -> FoldersPage(vm, visible, contentBottom, onOpenFolder = { folderKey = it }, onOpenCollection = { collectionId = it.id })
                                 }
-                                Tab.Liked -> VideoGridPage(
-                                    "Liked", visible.filter { it.id in vm.liked }, vm, contentBottom, "heart",
-                                    "No liked videos", "Long-press videos and tap Like to collect them here.", feedFrom(visible.filter { it.id in vm.liked }),
-                                )
-                                Tab.Saved -> VideoGridPage(
-                                    "Saved", visible.filter { it.id in vm.saved }, vm, contentBottom, "star",
-                                    "No saved videos", "Saved videos are kept separately from Liked. Nothing is duplicated.", feedFrom(visible.filter { it.id in vm.saved }),
-                                )
+                                Tab.Liked -> {
+                                    val list = remember(visible, vm.liked) { visible.filter { it.id in vm.liked } }
+                                    VideoGridPage(
+                                        "Liked", list, vm, contentBottom, "heart",
+                                        "No liked videos", "Long-press videos and tap Like to collect them here.", feedFrom(list),
+                                    )
+                                }
+                                Tab.Saved -> {
+                                    val list = remember(visible, vm.saved) { visible.filter { it.id in vm.saved } }
+                                    VideoGridPage(
+                                        "Saved", list, vm, contentBottom, "star",
+                                        "No saved videos", "Saved videos are kept separately from Liked. Nothing is duplicated.", feedFrom(list),
+                                    )
+                                }
                                 else -> Unit
                             }
                         }

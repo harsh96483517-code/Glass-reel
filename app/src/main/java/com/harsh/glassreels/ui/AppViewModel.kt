@@ -20,7 +20,9 @@ import com.harsh.glassreels.data.SortMode
 import com.harsh.glassreels.data.ThumbLoader
 import com.harsh.glassreels.data.VideoCollection
 import com.harsh.glassreels.data.VideoItem
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -75,12 +77,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private var pendingDelete: List<Long> = emptyList()
 
+    /** Likes / saves / hidden are read from SQLite off the main thread (cold start used to block on 5 queries). */
+    private val flagsReady = CompletableDeferred<Unit>()
+    private var refreshJob: Job? = null
+
     init {
-        liked = store.load(Flag.Like)
-        saved = store.load(Flag.Save)
-        hidden = store.load(Flag.Hidden)
-        history = store.history()
-        collections = store.collections()
+        viewModelScope.launch(Dispatchers.IO) {
+            val flags = store.loadAll()
+            liked = flags.getValue(Flag.Like)
+            saved = flags.getValue(Flag.Save)
+            hidden = flags.getValue(Flag.Hidden)
+            history = store.history()
+            collections = store.collections()
+            flagsReady.complete(Unit)
+        }
     }
 
     /** Videos visible in normal listings: hidden ones are excluded everywhere. */
@@ -89,8 +99,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun refresh() {
         if (perm == Perm.Denied || perm == Perm.Unknown) return
         loading = true
-        viewModelScope.launch {
+        refreshJob?.cancel()          // two refresh requests (resume + permission result) never run side by side
+        refreshJob = viewModelScope.launch {
             val list = withContext(Dispatchers.IO) { MediaStoreSource.query(getApplication()) }
+            flagsReady.await()        // the hidden set must be known before any video is shown (no flash of hidden videos)
             all = list
             val present = list.mapTo(HashSet()) { it.id }
             selection = selection.filterTo(HashSet()) { it in present } // drop moved/deleted

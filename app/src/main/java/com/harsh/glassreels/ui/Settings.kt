@@ -199,6 +199,24 @@ fun SettingsPage(
             }
         }
 
+        // ---------------- Performance (opt-in measurement on this phone)
+        item { SectionTitle("Performance") }
+        item {
+            Box(Modifier.padding(horizontal = 16.dp)) {
+                GlasmioGroupedList {
+                    GlasmioListRow(
+                        "Measure smoothness", detail = if (FrameMonitor.running) "Tap to stop" else "Tap to start",
+                        systemName = "speedometer", showTopSeparator = false,
+                        onClick = { if (FrameMonitor.running) FrameMonitor.stop() else FrameMonitor.start(activity) },
+                    )
+                }
+            }
+            Text(
+                FrameMonitor.result ?: if (FrameMonitor.running) "Measuring... use the app (scroll, swipe reels, open sheets), then come back here and tap Stop." else "Start, use the app for a minute, then stop to see slow-frame statistics for this device.",
+                color = colors.secondaryContent, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            )
+        }
+
         // ---------------- Storage
         item { SectionTitle("Storage") }
         item {

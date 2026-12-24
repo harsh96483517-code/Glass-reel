@@ -106,8 +106,16 @@ object Subs {
     }
 
     // ---- automatic detection: same folder, same name
-    suspend fun find(ctx: Context, videoUri: String, videoName: String?): SubFile? =
-        saved(ctx, videoUri) ?: detect(ctx, videoUri, videoName)
+    // Videos already searched without result: no second MediaStore query for them in this session.
+    private val noSubtitle = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    suspend fun find(ctx: Context, videoUri: String, videoName: String?): SubFile? {
+        saved(ctx, videoUri)?.let { return it }
+        if (videoUri in noSubtitle) return null
+        val found = detect(ctx, videoUri, videoName)
+        if (found == null) { if (noSubtitle.size > 2000) noSubtitle.clear(); noSubtitle.add(videoUri) }
+        return found
+    }
 
     private suspend fun detect(ctx: Context, videoUri: String, videoName: String?): SubFile? = withContext(Dispatchers.IO) {
         runCatching {
